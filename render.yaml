@@ -4,6 +4,8 @@ services:
     runtime: node
     repo: https://github.com/dcntapp/Battery-Tracking-System
     branch: main
+    # Deploys are triggered by .github/workflows/deploy.yml after the build passes.
+    autoDeploy: false
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
