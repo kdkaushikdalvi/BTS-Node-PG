@@ -11,6 +11,9 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_MEASUREMENT_ID?: string
 }
 
+/** Admin login to prefill on the dev server; always null in production builds (see vite.config.ts). */
+declare const __DEV_LOGIN__: { empcode: string; password: string } | null
+
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }

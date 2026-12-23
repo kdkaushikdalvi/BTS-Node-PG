@@ -8,8 +8,8 @@ import { usersApi } from '../services/api'
 
 export default function LoginPage() {
   const navigate = useNavigate()
-  const [empcode, setEmpcode] = useState('')
-  const [password, setPassword] = useState('')
+  const [empcode, setEmpcode] = useState(__DEV_LOGIN__?.empcode ?? '')
+  const [password, setPassword] = useState(__DEV_LOGIN__?.password ?? '')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
