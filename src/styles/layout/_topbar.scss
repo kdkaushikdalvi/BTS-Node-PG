@@ -54,3 +54,36 @@
     gap: 12px;
   }
 }
+
+.live-app-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #d8ddd6;
+  border-radius: 7px;
+  color: var(--brand-navy);
+  background: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    background: #f1f4f8;
+    border-color: #b9c5d5;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-navy);
+    outline-offset: 2px;
+  }
+
+  @include down(xs) {
+    min-height: 32px;
+    padding: 0 9px;
+    gap: 5px;
+  }
+}

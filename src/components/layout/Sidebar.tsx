@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { Battery, ChevronLeft, Cpu, Layers, MoreHorizontal, Package, Wifi, X } from 'lucide-react'
+import { Barcode, Battery, ChevronLeft, Cpu, Layers, MoreHorizontal, Package, Wifi, X } from 'lucide-react'
 import BrandLogo from '../BrandLogo'
 import { getSession, getUserInitials } from '../../lib/session'
 
@@ -53,6 +53,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
         </NavLink>
         <NavLink to="/packs" className="nav-item" onClick={onClose} title={collapsed ? 'Battery Pack' : undefined}>
           <span className="icon-chip icon-chip--orange"><Package size={20} /></span><span className="nav-text">Battery Pack</span>
+        </NavLink>
+        <NavLink to="/bin-generator" className="nav-item" onClick={onClose} title={collapsed ? 'BIN Generator' : undefined}>
+          <span className="icon-chip icon-chip--teal"><Barcode size={20} /></span><span className="nav-text">BIN Generator</span>
         </NavLink>
       </nav>
 

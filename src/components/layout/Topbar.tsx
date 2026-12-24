@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Clock, Eraser, IdCard, LogOut, Menu } from 'lucide-react'
+import { ChevronDown, ChevronRight, Clock, Eraser, ExternalLink, IdCard, KeyRound, LogOut, Menu } from 'lucide-react'
 import { clearSession, getSession, getUserInitials } from '../../lib/session'
 import { signOut } from 'firebase/auth'
 import { auth } from '../../lib/firebase'
+import ChangePasswordModal from './ChangePasswordModal'
 
 function formatLoginTime(value?: string) {
   if (!value) return 'This session'
@@ -21,6 +22,8 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
   const navigate = useNavigate()
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [cacheMessage, setCacheMessage] = useState('')
+  const [changingPassword, setChangingPassword] = useState(false)
+  const closeChangePassword = useCallback(() => setChangingPassword(false), [])
   const menuRef = useRef<HTMLDivElement>(null)
   const user = getSession()
   // Close the profile menu on outside click/tap, Escape, or when focus leaves it.
@@ -70,6 +73,9 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
       <button className="icon-button menu-button" aria-label="Open menu" onClick={onOpenMenu}><Menu size={19} /></button>
       <div className="breadcrumbs"><span>My workspace</span><span className="crumb-slash">/</span><strong>{title}</strong></div>
       <div className="topbar-right">
+        <a className="live-app-link" href="https://dcnt-cell-tracking.web.app/" target="_blank" rel="noreferrer">
+          <span>Live app</span><ExternalLink size={15} aria-hidden="true" />
+        </a>
         <div className="profile-menu-wrap" ref={menuRef}>
           <button className="profile-menu-trigger" aria-label="Open profile menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>
             <span className="profile-initials" aria-hidden="true">{getUserInitials(userName)}</span><ChevronDown size={14} />
@@ -105,6 +111,11 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
                   <ChevronRight size={15} className="profile-action-arrow" aria-hidden="true" />
                 </button>
                 {cacheMessage && <div className="profile-cache-message" role="status">{cacheMessage}</div>}
+                <button className="profile-dropdown-item" onClick={() => { setProfileMenuOpen(false); setChangingPassword(true) }}>
+                  <span className="profile-action-icon" aria-hidden="true"><KeyRound size={15} /></span>
+                  <span className="profile-action-label">Change password</span>
+                  <ChevronRight size={15} className="profile-action-arrow" aria-hidden="true" />
+                </button>
                 <button className="profile-dropdown-item profile-logout" onClick={() => void logout()}>
                   <span className="profile-action-icon" aria-hidden="true"><LogOut size={15} /></span>
                   <span className="profile-action-label">Log out</span>
@@ -115,6 +126,7 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
           )}
         </div>
       </div>
+      {changingPassword && <ChangePasswordModal onClose={closeChangePassword} />}
     </header>
   )
 }

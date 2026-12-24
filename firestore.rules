@@ -21,7 +21,7 @@ service cloud.firestore {
 
     match /{collection}/{id} {
       allow read, write: if request.auth != null
-        && collection in ['cellEntries', 'cellGroups', 'routeLines', 'modules'];
+        && collection in ['cellEntries', 'cellGroups', 'routeLines', 'modules', 'binBatches', 'binStatus', 'binLots'];
     }
   }
 }

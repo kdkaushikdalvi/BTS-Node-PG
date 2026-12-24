@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { useEffect } from 'react'
 import { Cpu, Wifi } from 'lucide-react'
 import RequireLogin from './routes/RequireLogin'
+import BinGeneratorPage from './pages/BinGeneratorPage'
 import CellEntryPage from './pages/CellEntryPage'
 import CellGroupsPage from './pages/CellGroupsPage'
 import LoginPage from './pages/LoginPage'
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/packs" element={<RequireLogin><PacksPage /></RequireLogin>} />
         <Route path="/bms" element={<RequireLogin><PlaceholderPage title="BMS" icon={<Cpu size={24} />} tone="green" message="Battery management system details will appear here." /></RequireLogin>} />
         <Route path="/iot" element={<RequireLogin><PlaceholderPage title="IOT" icon={<Wifi size={24} />} tone="purple" message="Connected device data will appear here." /></RequireLogin>} />
+        <Route path="/bin-generator" element={<RequireLogin><BinGeneratorPage /></RequireLogin>} />
         <Route path="/config-line" element={<RequireLogin><RouteConfigPage /></RequireLogin>} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/registration" element={<RegistrationPage />} />
