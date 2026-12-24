@@ -3,7 +3,7 @@ import MinGenerator from '../components/bin-generator/MinGenerator'
 import { MIN_FORMAT } from '../lib/min'
 import { useCodeHistory } from '../lib/codeHistory'
 
-/** Module Identification Number generator. History is shared through Firestore (or this browser's localStorage without Firebase). */
+/** Module Identification Number generator. History is stored in the configured database. */
 export default function MinGeneratorPage() {
   const history = useCodeHistory(MIN_FORMAT)
   return (

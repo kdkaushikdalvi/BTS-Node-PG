@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  collection, doc, getDocs, onSnapshot, runTransaction, writeBatch,
-  type DocumentReference, type Firestore,
+  FieldPath, collection, doc, getDocs, onSnapshot, runTransaction, writeBatch, type Firestore,
 } from 'firebase/firestore'
 import type { CodeFormat, Sequenced } from './codeFormat'
 import { DATABASE_HINT, db } from './firebase'
+
+export interface CodeStatus {
+  allocated?: boolean
+  cancelled?: boolean
+}
 
 /** One generated range of codes: serial numbers `from`–`to` of one lot. */
 export interface Batch<F extends Sequenced> {
@@ -14,46 +18,48 @@ export interface Batch<F extends Sequenced> {
   from: number
   to: number
   fields: Omit<F, 'sequence'>
+  /** Allocated / cancelled flags, by serial number (Firestore only). */
+  status?: Record<string, CodeStatus>
 }
 
 type AnyBatch = Batch<Sequenced>
 
-export interface CodeStatus {
-  allocated?: boolean
-  cancelled?: boolean
+/** One code stored as its own document (formats with `storage.perCode`). */
+interface CodeDoc<F extends Sequenced> {
+  id: string
+  code: string
+  lot: string
+  sequence: number
+  createdAt: string // ISO
+  fields: Omit<F, 'sequence'>
+  allocated: boolean
+  cancelled: boolean
 }
 
-// With Firebase configured, each format's history is shared through Firestore (names from format.storage):
-//   {batches}/{batchId}  one generated range
-//   {status}/{code}      allocated / cancelled flags of one code
-//   {lots}/{lot}         { maxTo }: highest serial issued in the lot, so two users can't issue the same numbers
-// Without Firebase it lives only in this browser's localStorage.
-type Storage = CodeFormat<Sequenced>['storage']
-
-function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function write(key: string, value: unknown) {
-  localStorage.setItem(key, JSON.stringify(value))
-}
+/** A code document, as the one-code batch the screens work with. */
+const docToBatch = <F extends Sequenced>(d: CodeDoc<F>): Batch<F> => ({
+  id: d.id, createdAt: d.createdAt, lot: d.lot, from: d.sequence, to: d.sequence, fields: d.fields,
+  status: { [d.sequence]: { allocated: !!d.allocated, cancelled: !!d.cancelled } },
+})
+// History is always read from the configured database: Firestore when enabled,
+// otherwise the app's existing json-server API backed by db.json.
 
 const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-const newestFirst = (a: AnyBatch, b: AnyBatch) => b.createdAt.localeCompare(a.createdAt)
+// Ties (codes generated together) put the highest serial number first.
+const newestFirst = (a: AnyBatch, b: AnyBatch) => b.createdAt.localeCompare(a.createdAt) || b.from - a.from
 
-const maxTo = (batches: AnyBatch[], lot: string) =>
-  batches.filter((b) => b.lot === lot).reduce((max, b) => Math.max(max, b.to), 0)
+/** Batches that contain this code. */
+const batchesOf = <B extends AnyBatch>(batches: B[], code: string, lotLength: number) => {
+  const lot = code.slice(0, lotLength)
+  const seq = Number(code.slice(lotLength))
+  return batches.filter((b) => b.lot === lot && b.from <= seq && seq <= b.to).map((b) => ({ batch: b, seq }))
+}
 
-/** Thrown when another user issued codes in the same lot after this page last saw it. */
+/** Thrown when another user issued the same serial numbers first. */
 class LotChangedError extends Error {}
 
 /** Writes in chunks: one Firestore batch holds at most 500 writes. */
@@ -65,80 +71,56 @@ async function commitInChunks(firestore: Firestore, ops: ((batch: ReturnType<typ
   }
 }
 
-/** Uploads history saved in this browser before Firestore was used, then removes the local copy. */
-async function migrateLocalHistory(firestore: Firestore, { batches: BATCHES, status: STATUS, lots: LOTS, localBatchesKey: BATCHES_KEY, localStatusKey: STATUS_KEY }: Storage) {
-  const batches = read<AnyBatch[]>(BATCHES_KEY, [])
-  const status = read<Record<string, CodeStatus>>(STATUS_KEY, {})
-  if (batches.length === 0 && Object.keys(status).length === 0) return
-
-  const lots = [...new Set(batches.map((b) => b.lot))]
-  await runTransaction(firestore, async (tx) => {
-    const refs = lots.map((lot) => doc(firestore, LOTS, lot))
-    const snaps = await Promise.all(refs.map((ref) => tx.get(ref)))
-    snaps.forEach((snap, i) => {
-      const stored = (snap.data()?.maxTo as number | undefined) ?? 0
-      tx.set(refs[i], { maxTo: Math.max(stored, maxTo(batches, lots[i])) })
-    })
-  })
-  // Batch ids are UUIDs and status docs are keyed by code, so a repeated upload changes nothing.
-  await commitInChunks(firestore, [
-    ...batches.map((b) => (wb: ReturnType<typeof writeBatch>) => wb.set(doc(firestore, BATCHES, b.id), b)),
-    ...Object.entries(status).map(([bin, s]) => (wb: ReturnType<typeof writeBatch>) => wb.set(doc(firestore, STATUS, bin), s, { merge: true })),
-  ])
-  localStorage.removeItem(BATCHES_KEY)
-  localStorage.removeItem(STATUS_KEY)
-}
-
 export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
-  const { batches: BATCHES, status: STATUS, lots: LOTS, localBatchesKey: BATCHES_KEY, localStatusKey: STATUS_KEY } = format.storage
-  // Batches are kept newest first.
-  const [batches, setBatches] = useState<Batch<F>[]>(() => (db ? [] : read(BATCHES_KEY, [])))
-  const [status, setStatus] = useState<Record<string, CodeStatus>>(() => (db ? {} : read(STATUS_KEY, {})))
-  const [loading, setLoading] = useState(Boolean(db))
+  const { collection: BATCHES, perCode = false } = format.storage
+  const { lotLength } = format
+  const [batches, setBatches] = useState<Batch<F>[]>([])
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  /** Allocated / cancelled flags by code. */
+  const status = useMemo(() => {
+    const byCode: Record<string, CodeStatus> = {}
+    for (const b of batches)
+      for (const [seq, s] of Object.entries(b.status ?? {})) {
+        const code = format.encode({ ...b.fields, sequence: Number(seq) } as F)
+        byCode[code] = { ...byCode[code], ...s }
+      }
+    return byCode
+  }, [batches, format])
 
   // Firestore: live copy of the shared history, so every open page sees new codes at once.
   useEffect(() => {
-    if (!db) return
-    const firestore = db
-    let loaded = { batches: false, status: false }
-    const done = (part: keyof typeof loaded) => {
-      loaded = { ...loaded, [part]: true }
-      if (loaded.batches && loaded.status) setLoading(false)
+    if (!db) {
+      let active = true
+      const load = async () => {
+        try {
+          const response = await fetch(`/api/${BATCHES}`)
+          if (!response.ok) throw new Error('Database read failed')
+          const data = await response.json() as (Batch<F> | CodeDoc<F>)[]
+          const rows = perCode ? (data as CodeDoc<F>[]).map(docToBatch) : data as Batch<F>[]
+          if (active) { setBatches(rows.sort(newestFirst)); setError(null) }
+        } catch {
+          if (active) setError(`Could not load ${format.name} history. ${DATABASE_HINT}`)
+        } finally {
+          if (active) setLoading(false)
+        }
+      }
+      void load()
+      const timer = window.setInterval(() => { void load() }, 5000)
+      return () => { active = false; window.clearInterval(timer) }
     }
-    const fail = () => {
+    const firestore = db
+    return onSnapshot(collection(firestore, BATCHES), (snap) => {
+      setBatches(snap.docs.map((d) => perCode
+        ? docToBatch({ ...(d.data() as CodeDoc<F>), id: d.id })
+        : { ...(d.data() as Batch<F>), id: d.id }).sort(newestFirst))
+      setLoading(false)
+    }, () => {
       setLoading(false)
       setError(`Could not load ${format.name} history. ${DATABASE_HINT}`)
-    }
-
-    migrateLocalHistory(firestore, format.storage).catch(() =>
-      setError(`Could not upload the ${format.name} history saved in this browser; it is kept here and retried next time. ${DATABASE_HINT}`),
-    )
-
-    const stopBatches = onSnapshot(collection(firestore, BATCHES), (snap) => {
-      setBatches(snap.docs.map((d) => ({ ...(d.data() as Batch<F>), id: d.id })).sort(newestFirst))
-      done('batches')
-    }, fail)
-    const stopStatus = onSnapshot(collection(firestore, STATUS), (snap) => {
-      setStatus(Object.fromEntries(snap.docs.map((d) => [d.id, d.data() as CodeStatus])))
-      done('status')
-    }, fail)
-    return () => {
-      stopBatches()
-      stopStatus()
-    }
-  }, [BATCHES, STATUS, format.name, format.storage])
-
-  // localStorage: another tab changed the history, pick up its copy.
-  useEffect(() => {
-    if (db) return
-    function onStorage(e: StorageEvent) {
-      if (e.key === BATCHES_KEY) setBatches(read(BATCHES_KEY, []))
-      if (e.key === STATUS_KEY) setStatus(read(STATUS_KEY, {}))
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [BATCHES_KEY, STATUS_KEY])
+    })
+  }, [BATCHES, perCode, format.name, format.storage, lotLength])
 
   /** Runs a save; on failure shows why and rethrows, so callers keep what was not stored. */
   const persist = useCallback(async <T,>(action: string, run: () => Promise<T> | T): Promise<T> => {
@@ -148,57 +130,92 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
       return result
     } catch (e) {
       if (e instanceof LotChangedError) setError(e.message)
-      else if (db) setError(`Could not ${action}. ${DATABASE_HINT}`)
-      else setError(`Could not ${action}: browser storage is full or blocked.`)
+      else setError(`Could not ${action}. ${DATABASE_HINT}`)
       throw e
     }
   }, [])
 
   /** Records a new batch. Resolves once it is stored; rejects if not (nothing is shown as issued). */
   const add = useCallback(
-    (b: Omit<Batch<F>, 'id' | 'createdAt'>) =>
+    (b: Omit<Batch<F>, 'id' | 'createdAt' | 'status'>) =>
       persist(`save the new ${format.name}s`, async () => {
-        const saved: Batch<F> = { ...b, id: newId(), createdAt: new Date().toISOString() }
+        const createdAt = new Date().toISOString()
+        if (perCode) {
+          // One document per code, named by the code. A code the user chose to issue again on purpose
+          // ("Generate anyway") gets a unique name instead.
+          const docs: CodeDoc<F>[] = []
+          for (let sequence = b.from; sequence <= b.to; sequence++) {
+            const code = format.encode({ ...b.fields, sequence } as F)
+            const repeat = batches.some((x) => x.lot === b.lot && x.from <= sequence && sequence <= x.to)
+            docs.push({ id: repeat ? `${code}-${newId()}` : code, code, lot: b.lot, sequence, createdAt, fields: b.fields, allocated: false, cancelled: false })
+          }
+          if (!db) {
+            for (const d of docs) {
+              const response = await fetch(`/api/${BATCHES}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) })
+              if (!response.ok) throw new Error('Database write failed')
+            }
+          } else {
+            const firestore = db
+            const refs = docs.map((d) => doc(firestore, BATCHES, d.id))
+            await runTransaction(firestore, async (tx) => {
+              const existing = await Promise.all(refs.map((ref) => tx.get(ref)))
+              if (existing.some((snap) => snap.exists()))
+                throw new LotChangedError(
+                  `Another user just issued some of these ${format.name}s. Check the new serial number and generate again.`,
+                )
+              docs.forEach((d, i) => tx.set(refs[i], d))
+            })
+          }
+          const added = docs.map(docToBatch)
+          setBatches((prev) => [...added.filter((a) => !prev.some((x) => x.id === a.id)), ...prev].sort(newestFirst))
+          return added[0]
+        }
         if (!db) {
-          const next = [saved, ...read<Batch<F>[]>(BATCHES_KEY, [])]
-          write(BATCHES_KEY, next)
+          const saved: Batch<F> = { ...b, id: `${b.lot}-${b.from}-${newId()}`, createdAt, status: {} }
+          const response = await fetch(`/api/${BATCHES}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved) })
+          if (!response.ok) throw new Error('Database write failed')
+          const next = [saved, ...batches]
           setBatches(next)
           return saved
         }
         const firestore = db
-        const known = maxTo(batches, b.lot)
-        const lotRef: DocumentReference = doc(firestore, LOTS, b.lot)
+        // Named by lot and first serial number. A range the user chose to issue again on purpose
+        // ("Generate anyway") gets a unique name instead.
+        const repeat = batches.some((x) => x.lot === b.lot && x.from === b.from)
+        const saved: Batch<F> = { ...b, id: repeat ? `${b.lot}-${b.from}-${newId()}` : `${b.lot}-${b.from}`, createdAt, status: {} }
+        const ref = doc(firestore, BATCHES, saved.id)
         await runTransaction(firestore, async (tx) => {
-          const stored = ((await tx.get(lotRef)).data()?.maxTo as number | undefined) ?? 0
-          // The numbers were picked from what this page knew; someone else issued more since.
-          if (stored > known)
+          if ((await tx.get(ref)).exists())
             throw new LotChangedError(
-              `Another user just issued ${format.name}s in this lot (up to serial ${stored}). Check the new serial number and generate again.`,
+              `Another user just issued ${format.name}s from serial ${b.from} in this lot. Check the new serial number and generate again.`,
             )
-          tx.set(lotRef, { maxTo: Math.max(stored, b.to) })
-          tx.set(doc(firestore, BATCHES, saved.id), saved)
+          tx.set(ref, saved)
         })
         setBatches((prev) => (prev.some((x) => x.id === saved.id) ? prev : [saved, ...prev]))
         return saved
       }),
-    [batches, persist, format.name, BATCHES, LOTS, BATCHES_KEY],
+    [batches, persist, format, BATCHES, perCode],
   )
 
   const clear = useCallback(
     () =>
       persist('clear history', async () => {
         if (!db) {
-          write(BATCHES_KEY, [])
-          write(STATUS_KEY, {})
+          const response = await fetch(`/api/${BATCHES}`)
+          if (!response.ok) throw new Error('Database read failed')
+          const current = await response.json() as Batch<F>[]
+          for (const batch of current) {
+            const removed = await fetch(`/api/${BATCHES}/${encodeURIComponent(batch.id)}`, { method: 'DELETE' })
+            if (!removed.ok) throw new Error('Database delete failed')
+          }
         } else {
           const firestore = db
-          const snaps = await Promise.all([BATCHES, STATUS, LOTS].map((name) => getDocs(collection(firestore, name))))
-          await commitInChunks(firestore, snaps.flatMap((s) => s.docs.map((d) => (wb: ReturnType<typeof writeBatch>) => wb.delete(d.ref))))
+          const snap = await getDocs(collection(firestore, BATCHES))
+          await commitInChunks(firestore, snap.docs.map((d) => (wb: ReturnType<typeof writeBatch>) => wb.delete(d.ref)))
         }
         setBatches([])
-        setStatus({})
       }),
-    [persist, BATCHES, STATUS, LOTS, BATCHES_KEY, STATUS_KEY],
+    [persist, BATCHES],
   )
 
   /** Saves status changes for one or more codes; flags left out keep their current value. */
@@ -206,26 +223,58 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
     (changes: Record<string, CodeStatus>) =>
       persist('save the changes', async () => {
         if (!db) {
-          const next = { ...read<Record<string, CodeStatus>>(STATUS_KEY, {}) }
-          for (const [bin, patch] of Object.entries(changes)) next[bin] = { ...next[bin], ...patch }
-          write(STATUS_KEY, next)
-          setStatus(next)
+          const applied = new Map<string, Record<string, CodeStatus>>()
+          const ops: Promise<void>[] = []
+          for (const [code, patch] of Object.entries(changes)) {
+            for (const { batch, seq } of batchesOf(batches, code, lotLength)) {
+              const nextStatus = { ...batch.status, [seq]: { ...batch.status?.[seq], ...patch } }
+              applied.set(batch.id, nextStatus)
+              if (perCode) {
+                ops.push(fetch(`/api/${BATCHES}/${encodeURIComponent(batch.id)}`, {
+                  method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+                }).then((response) => { if (!response.ok) throw new Error('Database write failed') }))
+                continue
+              }
+              ops.push(fetch(`/api/${BATCHES}/${encodeURIComponent(batch.id)}`, {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: nextStatus }),
+              }).then((response) => { if (!response.ok) throw new Error('Database write failed') }))
+            }
+          }
+          await Promise.all(ops)
+          setBatches((prev) => prev.map((batch) => applied.has(batch.id) ? { ...batch, status: applied.get(batch.id) } : batch))
           return
         }
         const firestore = db
-        await commitInChunks(firestore, Object.entries(changes).map(([bin, patch]) =>
-          (wb: ReturnType<typeof writeBatch>) => wb.set(doc(firestore, STATUS, bin), patch, { merge: true })))
-        setStatus((prev) => {
-          const next = { ...prev }
-          for (const [bin, patch] of Object.entries(changes)) next[bin] = { ...next[bin], ...patch }
-          return next
-        })
+        const ops: ((wb: ReturnType<typeof writeBatch>) => void)[] = []
+        const applied = new Map<string, Record<string, CodeStatus>>()
+        for (const [code, patch] of Object.entries(changes))
+          for (const { batch, seq } of batchesOf(batches, code, lotLength)) {
+            if (Object.keys(patch).length === 0) continue
+            const ref = doc(firestore, BATCHES, batch.id)
+            if (perCode) {
+              // A code document keeps its flags at the top level.
+              ops.push((wb) => wb.update(ref, { ...patch }))
+            } else {
+              // Field paths, so only these flags change and other users' edits to the batch are kept.
+              const fields = Object.entries(patch).flatMap(([flag, value]) => [new FieldPath('status', String(seq), flag), value])
+              const [first, value, ...more] = fields as [FieldPath, unknown, ...unknown[]]
+              ops.push((wb) => wb.update(ref, first, value, ...more))
+            }
+            const s = applied.get(batch.id) ?? { ...batch.status }
+            s[seq] = { ...s[seq], ...patch }
+            applied.set(batch.id, s)
+          }
+        await commitInChunks(firestore, ops)
+        setBatches((prev) => prev.map((b) => (applied.has(b.id) ? { ...b, status: applied.get(b.id) } : b)))
       }),
-    [persist, STATUS, STATUS_KEY],
+    [persist, batches, lotLength, BATCHES, perCode],
   )
 
   /** Next free sequence number for a lot (1 if none issued). */
-  const nextSequence = useCallback((lot: string) => maxTo(batches, lot) + 1, [batches])
+  const nextSequence = useCallback(
+    (lot: string) => batches.filter((b) => b.lot === lot).reduce((max, b) => Math.max(max, b.to), 0) + 1,
+    [batches],
+  )
 
   /** Previously issued batches whose range overlaps [from, to] in this lot. */
   const overlaps = useCallback(

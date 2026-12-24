@@ -1,24 +1,21 @@
 import type { LocalUser } from '../types'
 
-const SESSION_KEY = 'belding-qa-code-info-user'
-
 export type SessionUser = Pick<LocalUser, 'id' | 'name' | 'empcode'> & {
   /** ISO time of login; missing for sessions created before this was added. */
   loginAt?: string
 }
 
+// UI profile cache only; account records and credentials remain in the database/Auth.
+// The cache is intentionally cleared by a page reload and never persisted in browser storage.
+let currentSession: SessionUser | null = null
+
 export function saveSession(user: Pick<LocalUser, 'id' | 'name' | 'empcode'>) {
   const session: SessionUser = { id: user.id, name: user.name, empcode: user.empcode, loginAt: new Date().toISOString() }
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  currentSession = session
 }
 
 export function getSession(): SessionUser | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    return raw ? (JSON.parse(raw) as SessionUser) : null
-  } catch {
-    return null
-  }
+  return currentSession
 }
 
 export function getUserInitials(name: string) {
@@ -29,9 +26,9 @@ export function getUserInitials(name: string) {
 }
 
 export function hasSession() {
-  return localStorage.getItem(SESSION_KEY) !== null
+  return currentSession !== null
 }
 
 export function clearSession() {
-  localStorage.removeItem(SESSION_KEY)
+  currentSession = null
 }

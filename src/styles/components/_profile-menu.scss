@@ -263,13 +263,6 @@
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
-.profile-cache-message {
-  margin: 0 6px 4px 45px;
-  color: $text-muted;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
 // Must come after .profile-dropdown-item (same specificity).
 .profile-logout {
   color: $danger-dark;

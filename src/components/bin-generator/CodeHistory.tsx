@@ -4,6 +4,7 @@ import type { Sequenced } from '../../lib/codeFormat'
 import type { CodeHistoryApi } from '../../lib/codeHistory'
 import { copyText, downloadRowsCsv } from '../../lib/binExport'
 import { BinText, StatusBadge, type BinState } from './BinDisplay'
+import Modal from '../Modal'
 
 const PAGE = 20
 
@@ -49,6 +50,8 @@ export default function CodeHistory<F extends Sequenced>({ history }: { history:
   const [pending, setPending] = useState<Record<string, boolean>>({})
   const [page, setPage] = useState({ key: '', n: 1 })
   const [saving, setSaving] = useState(false)
+  const [pendingStatus, setPendingStatus] = useState<{ bin: string; cancelled: boolean } | null>(null)
+  const [clearOpen, setClearOpen] = useState(false)
 
   // One row per code, newest first (batches are stored newest first; codes within a batch descending).
   const rows: Row[] = batches.flatMap((b) =>
@@ -81,10 +84,6 @@ export default function CodeHistory<F extends Sequenced>({ history }: { history:
   }
 
   async function setCancelled(bin: string, cancelled: boolean) {
-    const message = cancelled
-      ? `Cancel ${name} ${bin}? It will no longer count as available.`
-      : `Restore ${name} ${bin}?`
-    if (!confirm(message)) return
     try {
       await updateStatus({ [bin]: cancelled ? { cancelled: true, allocated: false } : { cancelled: false } })
       setPending((prev) => {
@@ -146,10 +145,10 @@ export default function CodeHistory<F extends Sequenced>({ history }: { history:
   }
 
   async function clearAll() {
-    if (!confirm(`Clear all ${name} history for every user? Serial numbers will restart from 001.`)) return
     try {
       await clear()
       setPending({})
+      setClearOpen(false)
     } catch {
       // Error banner shown.
     }
@@ -226,7 +225,7 @@ export default function CodeHistory<F extends Sequenced>({ history }: { history:
           <button type="button" className="bin-link-button" onClick={exportVisible} disabled={visible.length === 0}>
             <Download size={15} /> {isFiltered ? `Export ${visible.length} shown` : 'Export all'}
           </button>
-          <button type="button" className="bin-link-button bin-link-button--danger" onClick={clearAll}><Trash2 size={15} /> Clear history</button>
+          <button type="button" className="bin-link-button bin-link-button--danger" onClick={() => setClearOpen(true)}><Trash2 size={15} /> Clear history</button>
         </div>
       </div>
 
@@ -280,11 +279,11 @@ export default function CodeHistory<F extends Sequenced>({ history }: { history:
                           {copiedBin === r.bin ? <Check size={15} className="icon--green" /> : <Copy size={15} />}
                         </button>
                         {cancelled ? (
-                          <button type="button" className="icon-button bin-row-action" title={`Restore ${name}`} aria-label={`Restore ${r.bin}`} onClick={() => setCancelled(r.bin, false)}>
+                          <button type="button" className="icon-button bin-row-action" title={`Restore ${name}`} aria-label={`Restore ${r.bin}`} onClick={() => setPendingStatus({ bin: r.bin, cancelled: false })}>
                             <RotateCcw size={15} />
                           </button>
                         ) : (
-                          <button type="button" className="icon-button bin-row-action" title={`Cancel ${name}`} aria-label={`Cancel ${r.bin}`} onClick={() => setCancelled(r.bin, true)}>
+                          <button type="button" className="icon-button bin-row-action" title={`Cancel ${name}`} aria-label={`Cancel ${r.bin}`} onClick={() => setPendingStatus({ bin: r.bin, cancelled: true })}>
                             <Ban size={15} />
                           </button>
                         )}
@@ -320,6 +319,34 @@ export default function CodeHistory<F extends Sequenced>({ history }: { history:
         <button type="button" className="entry-cancel" disabled={pendingCount === 0} onClick={() => setPending({})}>Discard</button>
         <button type="button" className="entry-submit" disabled={pendingCount === 0 || saving} onClick={saveAllocations}>{saving ? 'Saving…' : 'Save'}</button>
       </div>
+
+      {pendingStatus && (
+        <Modal title={pendingStatus.cancelled ? `Cancel this ${name}?` : `Restore this ${name}?`} onClose={() => setPendingStatus(null)}>
+          <div className="delete-dialog">
+            <p>{pendingStatus.cancelled
+              ? <><strong>{pendingStatus.bin}</strong> will be marked cancelled and will no longer count as available.</>
+              : <><strong>{pendingStatus.bin}</strong> will be available again.</>}</p>
+            <div className="entry-form-footer">
+              <button className="entry-cancel" type="button" onClick={() => setPendingStatus(null)}>Go back</button>
+              <button className="entry-submit danger-button" type="button" onClick={async () => { const action = pendingStatus; setPendingStatus(null); await setCancelled(action.bin, action.cancelled) }}>
+                {pendingStatus.cancelled ? 'Cancel code' : 'Restore code'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {clearOpen && (
+        <Modal title={`Clear all ${name} history?`} onClose={() => setClearOpen(false)}>
+          <div className="delete-dialog">
+            <p>This removes all issued {name}s and status records for every user. Serial numbers will restart from 001. This cannot be undone.</p>
+            <div className="entry-form-footer">
+              <button className="entry-cancel" type="button" onClick={() => setClearOpen(false)}>Keep history</button>
+              <button className="entry-submit danger-button" type="button" onClick={() => void clearAll()}>Clear history</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

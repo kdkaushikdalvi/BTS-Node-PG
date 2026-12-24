@@ -3,7 +3,7 @@ import BinGenerator from '../components/bin-generator/BinGenerator'
 import { BIN_FORMAT } from '../lib/bin'
 import { useCodeHistory } from '../lib/codeHistory'
 
-/** Battery Identification Number generator. History is shared through Firestore (or this browser's localStorage without Firebase). */
+/** Battery Identification Number generator. History is stored in the configured database. */
 export default function BinGeneratorPage() {
   const history = useCodeHistory(BIN_FORMAT)
   return (

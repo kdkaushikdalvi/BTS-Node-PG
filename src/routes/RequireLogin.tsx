@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
-import { clearSession, getSession, hasSession } from '../lib/session'
+import { clearSession, getSession, hasSession, saveSession } from '../lib/session'
 import { onAuthStateChanged } from 'firebase/auth'
 import { auth, firebaseEnabled } from '../lib/firebase'
+import { usersApi } from '../services/api'
 
 export default function RequireLogin({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(!firebaseEnabled)
@@ -10,10 +11,20 @@ export default function RequireLogin({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!firebaseEnabled || !auth) return
-    return onAuthStateChanged(auth, (user) => {
+    return onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(Boolean(user))
-      setAuthReady(true)
-      if (!user) clearSession()
+      if (!user) {
+        clearSession()
+        setAuthReady(true)
+        return
+      }
+      try {
+        const profile = await usersApi.findById(user.uid)
+        if (profile) saveSession(profile)
+        else clearSession()
+      } finally {
+        setAuthReady(true)
+      }
     })
   }, [])
 

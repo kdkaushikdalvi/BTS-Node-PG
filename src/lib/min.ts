@@ -146,10 +146,7 @@ export const MIN_FORMAT: CodeFormat<MinFields> = {
   decode: decodeMin,
   segments: minSegments,
   storage: {
-    batches: 'minBatches',
-    status: 'minStatus',
-    lots: 'minLots',
-    localBatchesKey: 'min-generator.history.v1',
-    localStatusKey: 'min-generator.status.v1',
+    collection: 'minCodes',
+    perCode: true,
   },
 }

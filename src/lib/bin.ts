@@ -182,10 +182,6 @@ export const BIN_FORMAT: CodeFormat<BinFields> = {
   decode,
   segments,
   storage: {
-    batches: 'binBatches',
-    status: 'binStatus',
-    lots: 'binLots',
-    localBatchesKey: 'bin-generator.history.v1',
-    localStatusKey: 'bin-generator.status.v1',
+    collection: 'binBatches',
   },
 }

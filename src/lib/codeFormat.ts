@@ -29,8 +29,11 @@ export interface CodeFormat<F extends Sequenced> {
   encode(fields: F): string
   decode(raw: string): DecodeResult<F>
   segments(fields: F): Segment[]
-  /** Firestore collections and localStorage keys for this format's history. */
-  storage: { batches: string; status: string; lots: string; localBatchesKey: string; localStatusKey: string }
+  /**
+   * Where this format's history is stored. By default one document holds each generated range;
+   * with `perCode`, every code is its own document, named by the code.
+   */
+  storage: { collection: string; perCode?: boolean }
 }
 
 export const pad = (n: number, width: number) => String(n).padStart(width, '0')

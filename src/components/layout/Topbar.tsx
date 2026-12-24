@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Clock, Eraser, ExternalLink, IdCard, KeyRound, LogOut, Menu } from 'lucide-react'
+import { ChevronDown, ChevronRight, Clock, ExternalLink, IdCard, KeyRound, LogOut, Menu, RefreshCw } from 'lucide-react'
 import { clearSession, getSession, getUserInitials } from '../../lib/session'
 import { signOut } from 'firebase/auth'
 import { auth } from '../../lib/firebase'
@@ -22,6 +22,7 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
   const navigate = useNavigate()
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [cacheMessage, setCacheMessage] = useState('')
+  const [cleaningCache, setCleaningCache] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
   const closeChangePassword = useCallback(() => setChangingPassword(false), [])
   const menuRef = useRef<HTMLDivElement>(null)
@@ -56,14 +57,26 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
   }
 
   async function cleanCache() {
+    if (cleaningCache) return
+    setCleaningCache(true)
+    setCacheMessage('')
     try {
-      if ('caches' in window) {
-        const cacheNames = await window.caches.keys()
-        await Promise.all(cacheNames.map((cacheName) => window.caches.delete(cacheName)))
+      const clean = async () => {
+        if ('caches' in window) {
+          const cacheNames = await window.caches.keys()
+          await Promise.all(cacheNames.map((cacheName) => window.caches.delete(cacheName)))
+        }
+        if ('serviceWorker' in navigator) {
+          const registrations = await navigator.serviceWorker.getRegistrations()
+          await Promise.all(registrations.map((registration) => registration.unregister()))
+        }
       }
+      await Promise.all([clean(), new Promise((resolve) => window.setTimeout(resolve, 1000))])
       setCacheMessage('Cache cleared')
     } catch {
       setCacheMessage('Could not clear cache')
+    } finally {
+      setCleaningCache(false)
     }
     window.setTimeout(() => setCacheMessage(''), 3000)
   }
@@ -76,6 +89,10 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
         <a className="live-app-link" href="https://dcnt-cell-tracking.web.app/" target="_blank" rel="noreferrer">
           <span>Live app</span><ExternalLink size={15} aria-hidden="true" />
         </a>
+        <button className="topbar-refresh-button" type="button" onClick={() => void cleanCache()} disabled={cleaningCache}>
+          <RefreshCw size={15} className={cleaningCache ? 'is-spinning' : ''} />
+          <span>Refresh</span>
+        </button>
         <div className="profile-menu-wrap" ref={menuRef}>
           <button className="profile-menu-trigger" aria-label="Open profile menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>
             <span className="profile-initials" aria-hidden="true">{getUserInitials(userName)}</span><ChevronDown size={14} />
@@ -105,12 +122,6 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
                 </div>
               </dl>
               <div className="profile-menu-actions">
-                <button className="profile-dropdown-item" onClick={() => void cleanCache()}>
-                  <span className="profile-action-icon" aria-hidden="true"><Eraser size={15} /></span>
-                  <span className="profile-action-label">Clean cache</span>
-                  <ChevronRight size={15} className="profile-action-arrow" aria-hidden="true" />
-                </button>
-                {cacheMessage && <div className="profile-cache-message" role="status">{cacheMessage}</div>}
                 <button className="profile-dropdown-item" onClick={() => { setProfileMenuOpen(false); setChangingPassword(true) }}>
                   <span className="profile-action-icon" aria-hidden="true"><KeyRound size={15} /></span>
                   <span className="profile-action-label">Change password</span>
@@ -127,6 +138,16 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
         </div>
       </div>
       {changingPassword && <ChangePasswordModal onClose={closeChangePassword} />}
+      {cleaningCache && (
+        <div className="cache-refresh-overlay" role="status" aria-live="polite">
+          <div className="cache-refresh-indicator">
+            <span className="cache-refresh-spinner" aria-hidden="true" />
+            <strong>Refreshing</strong>
+            <span>Clearing browser cache…</span>
+          </div>
+        </div>
+      )}
+      {!cleaningCache && cacheMessage && <div className="cache-refresh-toast" role="status">{cacheMessage}</div>}
     </header>
   )
 }

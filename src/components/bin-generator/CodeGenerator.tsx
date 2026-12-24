@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, Copy } from 'lucide-react'
 import { LOCATIONS, MONTH_CODES, MONTH_NAMES, SHIFTS, type Shift } from '../../lib/bin'
 import type { Sequenced } from '../../lib/codeFormat'
@@ -48,6 +48,8 @@ export default function CodeGenerator<F extends Sequenced>({
   const [copied, setCopied] = useState(false)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [generated, setGenerated] = useState(false)
+  const generatedCardRef = useRef<HTMLElement>(null)
 
   const withSeq = (sequence: number) => ({ ...base, sequence }) as F
   const lot = baseErrors.length ? '' : format.encode(withSeq(1)).slice(0, format.lotLength)
@@ -69,13 +71,20 @@ export default function CodeGenerator<F extends Sequenced>({
 
   async function generate() {
     if (errors.length || saving) return
+    setGenerated(false)
+    setResult([])
     const codes = Array.from({ length: qty }, (_, i) => format.encode(withSeq(start + i)))
     setSaving(true)
     try {
       // Only show the codes once they are recorded, so nothing unrecorded gets used.
-      await history.add({ lot, from: start, to: end, fields: base })
+      await Promise.all([
+        history.add({ lot, from: start, to: end, fields: base }),
+        new Promise((resolve) => window.setTimeout(resolve, 650)),
+      ])
       setResult(codes)
       setCopied(false)
+      setGenerated(true)
+      window.setTimeout(() => setGenerated(false), 2000)
     } catch {
       // The error banner explains what went wrong.
     } finally {
@@ -98,6 +107,11 @@ export default function CodeGenerator<F extends Sequenced>({
     if (recent.length >= RECENT_COUNT) break
   }
   const totalIssued = history.batches.reduce((n, b) => n + b.to - b.from + 1, 0)
+
+  useEffect(() => {
+    if (result.length === 0) return
+    generatedCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [result])
 
   async function copyOne(code: string) {
     await copyText(code)
@@ -150,8 +164,8 @@ export default function CodeGenerator<F extends Sequenced>({
 
           <div className="entry-form-footer">
             <button type="button" className="entry-cancel" onClick={reset}>Reset</button>
-            <button type="button" className="entry-submit" disabled={errors.length > 0 || saving || history.loading} onClick={generate}>
-              {history.loading ? 'Loading…' : saving ? 'Saving…' : generateLabel}
+            <button type="button" className={`entry-submit bin-generate-button${generated ? ' is-generated' : ''}`} disabled={errors.length > 0 || saving || history.loading || generated} onClick={generate}>
+              {history.loading ? 'Loading…' : saving ? 'Saving…' : generated ? <><Check size={16} /> Generated</> : generateLabel}
             </button>
           </div>
         </div>
@@ -180,26 +194,43 @@ export default function CodeGenerator<F extends Sequenced>({
           )}
         </section>
 
-        {result.length > 0 && (
-          <section className="bin-card">
+        {(result.length > 0 || saving) && (
+          <section ref={generatedCardRef} className={`bin-card${generated ? ' bin-card--attention' : ''}`}>
             <div className="bin-card-row">
-              <h2 className="bin-card-title">Generated ({result.length})</h2>
-              <div className="bin-actions">
+              <h2 className="bin-card-title bin-generated-title">
+                Generated ({saving ? qty : result.length})
+                {generated && <Check className="bin-generated-check" size={18} aria-label="Generated successfully" />}
+              </h2>
+              {!saving && <div className="bin-actions">
                 <button type="button" className="bin-link-button" onClick={copyAll}>{copied ? 'Copied ✓' : 'Copy all'}</button>
                 <button type="button" className="bin-link-button"
                   onClick={() => downloadBinsCsv(result, `${name}_${result[0].slice(0, format.lotLength)}.csv`, name)}>Download CSV</button>
-              </div>
+              </div>}
             </div>
-            <ol className="bin-result-list">
-              {result.map((c, i) => (
-                <li key={c}><span className="bin-muted">{i + 1}</span><BinText bin={c} lotLength={format.lotLength} /></li>
-              ))}
-            </ol>
+            {saving ? (
+              <div className="bin-result-loading" role="status" aria-live="polite">
+                <span className="bin-result-spinner" aria-hidden="true" />
+                <span>Generating new {name} numbers…</span>
+              </div>
+            ) : (
+              <ol className="bin-result-list bin-result-list--attention">
+                {result.map((c, i) => (
+                  <li key={c}><span className="bin-muted">{i + 1}</span><BinText bin={c} lotLength={format.lotLength} /></li>
+                ))}
+              </ol>
+            )}
           </section>
         )}
 
         <section className="bin-card">
-          <h2 className="bin-card-title">Recent {recent.length > 0 && `(${recent.length})`}</h2>
+          <div className="bin-card-row bin-recent-head">
+            <h2 className="bin-card-title">Recent {recent.length > 0 && `(${recent.length})`}</h2>
+            {totalIssued > 0 && (
+              <button type="button" className="bin-link-button" onClick={onSeeAll}>
+                See all {totalIssued} <ArrowRight size={15} />
+              </button>
+            )}
+          </div>
           {recent.length === 0 ? (
             <p className="bin-muted">No {name}s generated yet.</p>
           ) : (
@@ -224,15 +255,14 @@ export default function CodeGenerator<F extends Sequenced>({
               })}
             </ul>
           )}
-          {totalIssued > 0 && (
-            <div className="bin-card-foot">
-              <button type="button" className="entry-submit bin-small-submit" onClick={onSeeAll}>
-                See all {totalIssued} <ArrowRight size={15} />
-              </button>
-            </div>
-          )}
         </section>
       </div>
+      {generated && (
+        <div className="bin-generated-toast" role="status" aria-live="polite">
+          <Check size={17} aria-hidden="true" />
+          <span>{result.length} {name}{result.length === 1 ? '' : 's'} generated successfully</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -254,7 +284,11 @@ export interface ProductionForm {
 }
 
 /** Manufacturing date, shift and factory location: the same for every format. */
-export function ProductionFields({ form, onChange }: { form: ProductionForm; onChange: (patch: Partial<ProductionForm>) => void }) {
+export function ProductionFields({ form, onChange, locations = LOCATIONS }: {
+  form: ProductionForm
+  onChange: (patch: Partial<ProductionForm>) => void
+  locations?: Record<string, string>
+}) {
   const m = Number(form.date.split('-')[1])
   return (
     <>
@@ -268,7 +302,7 @@ export function ProductionFields({ form, onChange }: { form: ProductionForm; onC
       </Field>
       <Field label="Factory location">
         <select value={form.location} onChange={(e) => onChange({ location: e.target.value })}>
-          {Object.entries(LOCATIONS).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
+          {Object.entries(locations).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
         </select>
       </Field>
     </>

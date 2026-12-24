@@ -1701,5 +1701,8 @@
       "id": 89
     }
   ],
-  "modules": []
+  "modules": [],
+  "binBatches": [],
+  "minBatches": [],
+  "minCodes": []
 }

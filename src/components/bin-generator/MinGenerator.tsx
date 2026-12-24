@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MODULE_REVISIONS, findModule, type Shift } from '../../lib/bin'
+import { LOCATIONS, MODULE_REVISIONS, findModule, type Shift } from '../../lib/bin'
 import { CELL_COMPANIES, validateMinFields, type MinFields } from '../../lib/min'
 import type { CodeHistoryApi } from '../../lib/codeHistory'
 import CodeGenerator, { Field, ProductionFields, dateParts, digits, num, today } from './CodeGenerator'
@@ -83,7 +83,7 @@ export default function MinGenerator({ history, onSeeAll }: { history: CodeHisto
           </div>
         </>
       }
-      production={<ProductionFields form={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />}
+      production={<ProductionFields form={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} locations={{ A: LOCATIONS.A }} />}
     />
   )
 }
