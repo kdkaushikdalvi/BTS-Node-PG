@@ -45,8 +45,8 @@ The API URL can be changed with `VITE_API_URL` (defaults to `http://localhost:30
 
 The PC's current Wi-Fi address shown in the supplied screenshot is `192.168.0.212`. For a local network URL, the path would be `http://192.168.0.212:3000/wireless-scanner`, but iPhone Safari requires a secure HTTPS page to grant camera access. Use an HTTPS address that points to this app (for example, a trusted local HTTPS setup or an HTTPS tunnel). Both devices must be able to reach the same running app server. The scan inbox is held in memory and is cleared when the server restarts.
 
-## Deploy (Render)
+## Production server
 
-`npm start` runs `server.js`, which serves the built app and the JSON API (under `/api`) on one port. `render.yaml` describes a free Render web service for it: in Render, choose **New â†’ Blueprint**, pick this GitHub repository, and apply. Each push to `main` redeploys.
+`npm start` runs `server.js`, which serves the built app and the JSON API (under `/api`) on one port. Set `DB_FILE` to choose which JSON file it uses as its database.
 
-The deployed app keeps its own database in `deploy-db.json`, which starts empty (register a user first). On Render's free plan that file is wiped on every redeploy or restart; attach a persistent disk and point `DB_FILE` at it to keep data.
+GitHub Actions (`.github/workflows/build.yml`) type-checks and builds the app on every push to `main` and on pull requests.
