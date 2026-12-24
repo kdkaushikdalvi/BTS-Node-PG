@@ -7,6 +7,8 @@ import { copyText, downloadBinsCsv } from '../../lib/binExport'
 import { BinStrip, BinText, StatusBadge } from './BinDisplay'
 
 const RECENT_COUNT = 5
+/** Most codes one Generate can issue. */
+export const MAX_QUANTITY = 100
 
 export const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
 export const digits = (s: string, max: number) => s.replace(/\D/g, '').slice(0, max)
@@ -52,11 +54,14 @@ export default function CodeGenerator<F extends Sequenced>({
   const start = autoSeq ? (lot ? history.nextSequence(lot) : 1) : num(startSeq)
   const qty = num(quantity)
   const end = start + qty - 1
+  // Limited by MAX_QUANTITY and by the serial numbers left in this lot.
+  const maxQty = Math.max(0, Math.min(MAX_QUANTITY, max - start + 1))
 
   const errors = [...baseErrors]
   if (autoSeq && start > max) errors.push(`This lot has used all ${max} serial numbers.`)
   else if (!Number.isInteger(start) || start < 1 || start > max) errors.push(`Serial number must be 1–${max}.`)
   if (!Number.isInteger(qty) || qty < 1) errors.push('Quantity must be at least 1.')
+  else if (qty > MAX_QUANTITY) errors.push(`Quantity can be at most ${MAX_QUANTITY} per generate.`)
   else if (end > max) errors.push(`Quantity too large: serial number would reach ${end} (max ${max}). Max quantity here is ${max - start + 1}.`)
 
   const preview = errors.length ? null : format.segments(withSeq(start))
@@ -138,8 +143,8 @@ export default function CodeGenerator<F extends Sequenced>({
                 </label>
               </div>
             </Field>
-            <Field label="Quantity" hint={Number.isInteger(start) ? `Max ${Math.max(0, max - start + 1)}` : undefined}>
-              <input inputMode="numeric" value={quantity} onChange={(e) => setQuantity(digits(e.target.value, String(max).length))} />
+            <Field label="Quantity" hint={Number.isInteger(start) ? `Max ${maxQty}` : `Max ${MAX_QUANTITY}`}>
+              <input inputMode="numeric" value={quantity} onChange={(e) => setQuantity(digits(e.target.value, String(MAX_QUANTITY).length))} />
             </Field>
           </div>
 
