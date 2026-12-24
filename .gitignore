@@ -4,3 +4,4 @@ dist
 deploy-db.json
 .env.local
 .env.*.local
+.firebase/
