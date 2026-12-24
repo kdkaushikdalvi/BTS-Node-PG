@@ -1,6 +1,10 @@
 // Battery Identification Number (BIN) — fixed 25-character format.
 // Example: 004S1P100LVWS00AA27A01001
 
+import { daysInMonth, pad, type CodeFormat, type DecodeResult, type Segment } from './codeFormat'
+
+export { daysInMonth, type Segment }
+
 export const BIN_LENGTH = 25
 
 export const MONTH_CODES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'] as const
@@ -50,18 +54,7 @@ export interface BinFields {
   sequence: number // 1–999
 }
 
-export interface Segment {
-  key: string
-  label: string
-  start: number // 1-based position
-  end: number
-  value: string
-  meaning: string
-}
 
-const pad = (n: number, width: number) => String(n).padStart(width, '0')
-
-export const daysInMonth = (year: number, month: number) => new Date(year, month, 0).getDate()
 
 export function validateFields(f: BinFields): string[] {
   const e: string[] = []
@@ -102,11 +95,7 @@ export function encode(f: BinFields): string {
 const PATTERN =
   /^(\d{3})S(\d)P(\d{3})([A-Z0-9]{3})([SN])([A-Z0-9]{2})([A-D])([A-Z])(\d{2})([A-L])(\d{2})(\d{3})$/
 
-export type DecodeResult =
-  | { ok: true; fields: BinFields; segments: Segment[] }
-  | { ok: false; errors: string[] }
-
-export function decode(raw: string): DecodeResult {
+export function decode(raw: string): DecodeResult<BinFields> {
   const bin = raw.trim().toUpperCase()
   if (bin.length !== BIN_LENGTH)
     return { ok: false, errors: [`Expected ${BIN_LENGTH} characters, got ${bin.length}.`] }
@@ -182,3 +171,21 @@ export function segments(f: BinFields): Segment[] {
 
 /** The part of a BIN that identifies one production lot (everything except the sequence). */
 export const lotKey = (bin: string) => bin.slice(0, 22)
+
+export const BIN_FORMAT: CodeFormat<BinFields> = {
+  name: 'BIN',
+  length: BIN_LENGTH,
+  lotLength: 22,
+  maxSequence: 999,
+  example: '004S1P100LVWS00AA27A01001',
+  encode,
+  decode,
+  segments,
+  storage: {
+    batches: 'binBatches',
+    status: 'binStatus',
+    lots: 'binLots',
+    localBatchesKey: 'bin-generator.history.v1',
+    localStatusKey: 'bin-generator.status.v1',
+  },
+}

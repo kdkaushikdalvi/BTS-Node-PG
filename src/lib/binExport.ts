@@ -20,8 +20,8 @@ function download(csv: string, filename: string) {
   URL.revokeObjectURL(url)
 }
 
-export function downloadBinsCsv(bins: string[], filename: string) {
-  download(['No,BIN', ...bins.map((b, i) => `${i + 1},${b}`)].join('\r\n'), filename)
+export function downloadBinsCsv(codes: string[], filename: string, column = 'BIN') {
+  download([`No,${column}`, ...codes.map((c, i) => `${i + 1},${c}`)].join('\r\n'), filename)
 }
 
 export function downloadRowsCsv(header: string[], rows: (string | number)[][], filename: string) {

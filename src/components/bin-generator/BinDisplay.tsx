@@ -1,8 +1,8 @@
-import type { Segment } from '../../lib/bin'
+import type { Segment } from '../../lib/codeFormat'
 
 const range = (s: Segment) => (s.start === s.end ? String(s.start) : `${s.start}–${s.end}`)
 
-/** The BIN split into coloured segments; hover one to see what it means. */
+/** The code split into coloured segments; hover one to see what it means. */
 export function BinStrip({ segments }: { segments: Segment[] }) {
   return (
     <div className="bin-strip">
@@ -42,11 +42,11 @@ export function SegmentTable({ segments }: { segments: Segment[] }) {
   )
 }
 
-/** A BIN with its 3-digit serial number emphasised. */
-export function BinText({ bin, dim = false }: { bin: string; dim?: boolean }) {
+/** A code with its serial number (everything after the lot) emphasised. */
+export function BinText({ bin, lotLength, dim = false }: { bin: string; lotLength: number; dim?: boolean }) {
   return (
     <span className={`bin-code${dim ? ' bin-code--dim' : ''}`}>
-      {bin.slice(0, 22)}<strong>{bin.slice(22)}</strong>
+      {bin.slice(0, lotLength)}<strong>{bin.slice(lotLength)}</strong>
     </span>
   )
 }

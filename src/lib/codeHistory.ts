@@ -3,35 +3,32 @@ import {
   collection, doc, getDocs, onSnapshot, runTransaction, writeBatch,
   type DocumentReference, type Firestore,
 } from 'firebase/firestore'
-import type { BinFields } from './bin'
+import type { CodeFormat, Sequenced } from './codeFormat'
 import { DATABASE_HINT, db } from './firebase'
 
-/** One generated range of BINs: serial numbers `from`–`to` of one lot. */
-export interface Batch {
+/** One generated range of codes: serial numbers `from`–`to` of one lot. */
+export interface Batch<F extends Sequenced> {
   id: string
   createdAt: string // ISO
-  lot: string // first 22 chars of the BIN
+  lot: string // the code without its serial number
   from: number
   to: number
-  fields: Omit<BinFields, 'sequence'>
+  fields: Omit<F, 'sequence'>
 }
 
-export interface BinStatus {
+type AnyBatch = Batch<Sequenced>
+
+export interface CodeStatus {
   allocated?: boolean
   cancelled?: boolean
 }
 
-// With Firebase configured, BIN history is shared through Firestore:
-//   binBatches/{batchId}  one generated range
-//   binStatus/{bin}       allocated / cancelled flags of one BIN
-//   binLots/{lot}         { maxTo }: highest serial issued in the lot, so two users can't issue the same numbers
+// With Firebase configured, each format's history is shared through Firestore (names from format.storage):
+//   {batches}/{batchId}  one generated range
+//   {status}/{code}      allocated / cancelled flags of one code
+//   {lots}/{lot}         { maxTo }: highest serial issued in the lot, so two users can't issue the same numbers
 // Without Firebase it lives only in this browser's localStorage.
-const BATCHES = 'binBatches'
-const STATUS = 'binStatus'
-const LOTS = 'binLots'
-
-const BATCHES_KEY = 'bin-generator.history.v1'
-const STATUS_KEY = 'bin-generator.status.v1'
+type Storage = CodeFormat<Sequenced>['storage']
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -51,12 +48,12 @@ const newId = () =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-const newestFirst = (a: Batch, b: Batch) => b.createdAt.localeCompare(a.createdAt)
+const newestFirst = (a: AnyBatch, b: AnyBatch) => b.createdAt.localeCompare(a.createdAt)
 
-const maxTo = (batches: Batch[], lot: string) =>
+const maxTo = (batches: AnyBatch[], lot: string) =>
   batches.filter((b) => b.lot === lot).reduce((max, b) => Math.max(max, b.to), 0)
 
-/** Thrown when another user issued BINs in the same lot after this page last saw it. */
+/** Thrown when another user issued codes in the same lot after this page last saw it. */
 class LotChangedError extends Error {}
 
 /** Writes in chunks: one Firestore batch holds at most 500 writes. */
@@ -69,9 +66,9 @@ async function commitInChunks(firestore: Firestore, ops: ((batch: ReturnType<typ
 }
 
 /** Uploads history saved in this browser before Firestore was used, then removes the local copy. */
-async function migrateLocalHistory(firestore: Firestore) {
-  const batches = read<Batch[]>(BATCHES_KEY, [])
-  const status = read<Record<string, BinStatus>>(STATUS_KEY, {})
+async function migrateLocalHistory(firestore: Firestore, { batches: BATCHES, status: STATUS, lots: LOTS, localBatchesKey: BATCHES_KEY, localStatusKey: STATUS_KEY }: Storage) {
+  const batches = read<AnyBatch[]>(BATCHES_KEY, [])
+  const status = read<Record<string, CodeStatus>>(STATUS_KEY, {})
   if (batches.length === 0 && Object.keys(status).length === 0) return
 
   const lots = [...new Set(batches.map((b) => b.lot))]
@@ -83,7 +80,7 @@ async function migrateLocalHistory(firestore: Firestore) {
       tx.set(refs[i], { maxTo: Math.max(stored, maxTo(batches, lots[i])) })
     })
   })
-  // Batch ids are UUIDs and status docs are keyed by BIN, so a repeated upload changes nothing.
+  // Batch ids are UUIDs and status docs are keyed by code, so a repeated upload changes nothing.
   await commitInChunks(firestore, [
     ...batches.map((b) => (wb: ReturnType<typeof writeBatch>) => wb.set(doc(firestore, BATCHES, b.id), b)),
     ...Object.entries(status).map(([bin, s]) => (wb: ReturnType<typeof writeBatch>) => wb.set(doc(firestore, STATUS, bin), s, { merge: true })),
@@ -92,14 +89,15 @@ async function migrateLocalHistory(firestore: Firestore) {
   localStorage.removeItem(STATUS_KEY)
 }
 
-export function useBinHistory() {
+export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
+  const { batches: BATCHES, status: STATUS, lots: LOTS, localBatchesKey: BATCHES_KEY, localStatusKey: STATUS_KEY } = format.storage
   // Batches are kept newest first.
-  const [batches, setBatches] = useState<Batch[]>(() => (db ? [] : read(BATCHES_KEY, [])))
-  const [status, setStatus] = useState<Record<string, BinStatus>>(() => (db ? {} : read(STATUS_KEY, {})))
+  const [batches, setBatches] = useState<Batch<F>[]>(() => (db ? [] : read(BATCHES_KEY, [])))
+  const [status, setStatus] = useState<Record<string, CodeStatus>>(() => (db ? {} : read(STATUS_KEY, {})))
   const [loading, setLoading] = useState(Boolean(db))
   const [error, setError] = useState<string | null>(null)
 
-  // Firestore: live copy of the shared history, so every open page sees new BINs at once.
+  // Firestore: live copy of the shared history, so every open page sees new codes at once.
   useEffect(() => {
     if (!db) return
     const firestore = db
@@ -110,26 +108,26 @@ export function useBinHistory() {
     }
     const fail = () => {
       setLoading(false)
-      setError(`Could not load BIN history. ${DATABASE_HINT}`)
+      setError(`Could not load ${format.name} history. ${DATABASE_HINT}`)
     }
 
-    migrateLocalHistory(firestore).catch(() =>
-      setError(`Could not upload the BIN history saved in this browser; it is kept here and retried next time. ${DATABASE_HINT}`),
+    migrateLocalHistory(firestore, format.storage).catch(() =>
+      setError(`Could not upload the ${format.name} history saved in this browser; it is kept here and retried next time. ${DATABASE_HINT}`),
     )
 
     const stopBatches = onSnapshot(collection(firestore, BATCHES), (snap) => {
-      setBatches(snap.docs.map((d) => ({ ...(d.data() as Batch), id: d.id })).sort(newestFirst))
+      setBatches(snap.docs.map((d) => ({ ...(d.data() as Batch<F>), id: d.id })).sort(newestFirst))
       done('batches')
     }, fail)
     const stopStatus = onSnapshot(collection(firestore, STATUS), (snap) => {
-      setStatus(Object.fromEntries(snap.docs.map((d) => [d.id, d.data() as BinStatus])))
+      setStatus(Object.fromEntries(snap.docs.map((d) => [d.id, d.data() as CodeStatus])))
       done('status')
     }, fail)
     return () => {
       stopBatches()
       stopStatus()
     }
-  }, [])
+  }, [BATCHES, STATUS, format.name, format.storage])
 
   // localStorage: another tab changed the history, pick up its copy.
   useEffect(() => {
@@ -140,7 +138,7 @@ export function useBinHistory() {
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [])
+  }, [BATCHES_KEY, STATUS_KEY])
 
   /** Runs a save; on failure shows why and rethrows, so callers keep what was not stored. */
   const persist = useCallback(async <T,>(action: string, run: () => Promise<T> | T): Promise<T> => {
@@ -158,11 +156,11 @@ export function useBinHistory() {
 
   /** Records a new batch. Resolves once it is stored; rejects if not (nothing is shown as issued). */
   const add = useCallback(
-    (b: Omit<Batch, 'id' | 'createdAt'>) =>
-      persist('save the new BINs', async () => {
-        const saved: Batch = { ...b, id: newId(), createdAt: new Date().toISOString() }
+    (b: Omit<Batch<F>, 'id' | 'createdAt'>) =>
+      persist(`save the new ${format.name}s`, async () => {
+        const saved: Batch<F> = { ...b, id: newId(), createdAt: new Date().toISOString() }
         if (!db) {
-          const next = [saved, ...read<Batch[]>(BATCHES_KEY, [])]
+          const next = [saved, ...read<Batch<F>[]>(BATCHES_KEY, [])]
           write(BATCHES_KEY, next)
           setBatches(next)
           return saved
@@ -175,7 +173,7 @@ export function useBinHistory() {
           // The numbers were picked from what this page knew; someone else issued more since.
           if (stored > known)
             throw new LotChangedError(
-              `Another user just issued BINs in this lot (up to serial ${stored}). Check the new serial number and generate again.`,
+              `Another user just issued ${format.name}s in this lot (up to serial ${stored}). Check the new serial number and generate again.`,
             )
           tx.set(lotRef, { maxTo: Math.max(stored, b.to) })
           tx.set(doc(firestore, BATCHES, saved.id), saved)
@@ -183,7 +181,7 @@ export function useBinHistory() {
         setBatches((prev) => (prev.some((x) => x.id === saved.id) ? prev : [saved, ...prev]))
         return saved
       }),
-    [batches, persist],
+    [batches, persist, format.name, BATCHES, LOTS, BATCHES_KEY],
   )
 
   const clear = useCallback(
@@ -200,15 +198,15 @@ export function useBinHistory() {
         setBatches([])
         setStatus({})
       }),
-    [persist],
+    [persist, BATCHES, STATUS, LOTS, BATCHES_KEY, STATUS_KEY],
   )
 
-  /** Saves status changes for one or more BINs; flags left out keep their current value. */
+  /** Saves status changes for one or more codes; flags left out keep their current value. */
   const updateStatus = useCallback(
-    (changes: Record<string, BinStatus>) =>
+    (changes: Record<string, CodeStatus>) =>
       persist('save the changes', async () => {
         if (!db) {
-          const next = { ...read<Record<string, BinStatus>>(STATUS_KEY, {}) }
+          const next = { ...read<Record<string, CodeStatus>>(STATUS_KEY, {}) }
           for (const [bin, patch] of Object.entries(changes)) next[bin] = { ...next[bin], ...patch }
           write(STATUS_KEY, next)
           setStatus(next)
@@ -223,7 +221,7 @@ export function useBinHistory() {
           return next
         })
       }),
-    [persist],
+    [persist, STATUS, STATUS_KEY],
   )
 
   /** Next free sequence number for a lot (1 if none issued). */
@@ -237,7 +235,7 @@ export function useBinHistory() {
 
   const dismissError = useCallback(() => setError(null), [])
 
-  return { batches, status, loading, error, add, clear, updateStatus, nextSequence, overlaps, dismissError }
+  return { format, batches, status, loading, error, add, clear, updateStatus, nextSequence, overlaps, dismissError }
 }
 
-export type BinHistoryApi = ReturnType<typeof useBinHistory>
+export type CodeHistoryApi<F extends Sequenced> = ReturnType<typeof useCodeHistory<F>>

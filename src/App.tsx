@@ -6,6 +6,7 @@ import BinGeneratorPage from './pages/BinGeneratorPage'
 import CellEntryPage from './pages/CellEntryPage'
 import CellGroupsPage from './pages/CellGroupsPage'
 import LoginPage from './pages/LoginPage'
+import MinGeneratorPage from './pages/MinGeneratorPage'
 import ModulesPage from './pages/ModulesPage'
 import PacksPage from './pages/PacksPage'
 import PlaceholderPage from './pages/PlaceholderPage'
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/bms" element={<RequireLogin><PlaceholderPage title="BMS" icon={<Cpu size={24} />} tone="green" message="Battery management system details will appear here." /></RequireLogin>} />
         <Route path="/iot" element={<RequireLogin><PlaceholderPage title="IOT" icon={<Wifi size={24} />} tone="purple" message="Connected device data will appear here." /></RequireLogin>} />
         <Route path="/bin-generator" element={<RequireLogin><BinGeneratorPage /></RequireLogin>} />
+        <Route path="/min-generator" element={<RequireLogin><MinGeneratorPage /></RequireLogin>} />
         <Route path="/config-line" element={<RequireLogin><RouteConfigPage /></RequireLogin>} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/registration" element={<RegistrationPage />} />

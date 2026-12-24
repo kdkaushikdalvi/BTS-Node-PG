@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Ban, Check, Copy, Download, Printer, RotateCcw, Search, Trash2, X } from 'lucide-react'
-import { encode } from '../../lib/bin'
-import type { BinHistoryApi } from '../../lib/binHistory'
+import type { Sequenced } from '../../lib/codeFormat'
+import type { CodeHistoryApi } from '../../lib/codeHistory'
 import { copyText, downloadRowsCsv } from '../../lib/binExport'
 import { BinText, StatusBadge, type BinState } from './BinDisplay'
 
@@ -37,21 +37,22 @@ interface Row {
   createdAt: string
 }
 
-export default function BinHistory({ history }: { history: BinHistoryApi }) {
-  const { batches, status, updateStatus, clear } = history
+export default function CodeHistory<F extends Sequenced>({ history }: { history: CodeHistoryApi<F> }) {
+  const { format, batches, status, updateStatus, clear } = history
+  const name = format.name
   const [copiedBin, setCopiedBin] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-  // Allocation ticks not saved yet, by BIN.
+  // Allocation ticks not saved yet, by code.
   const [pending, setPending] = useState<Record<string, boolean>>({})
   const [page, setPage] = useState({ key: '', n: 1 })
   const [saving, setSaving] = useState(false)
 
-  // One row per BIN, newest first (batches are stored newest first; BINs within a batch descending).
+  // One row per code, newest first (batches are stored newest first; codes within a batch descending).
   const rows: Row[] = batches.flatMap((b) =>
-    Array.from({ length: b.to - b.from + 1 }, (_, i) => ({ bin: encode({ ...b.fields, sequence: b.to - i }), createdAt: b.createdAt })),
+    Array.from({ length: b.to - b.from + 1 }, (_, i) => ({ bin: format.encode({ ...b.fields, sequence: b.to - i } as F), createdAt: b.createdAt })),
   )
 
   const fmt = (iso: string) => new Date(iso).toLocaleString()
@@ -81,8 +82,8 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
 
   async function setCancelled(bin: string, cancelled: boolean) {
     const message = cancelled
-      ? `Cancel BIN ${bin}? It will no longer count as available.`
-      : `Restore BIN ${bin}?`
+      ? `Cancel ${name} ${bin}? It will no longer count as available.`
+      : `Restore ${name} ${bin}?`
     if (!confirm(message)) return
     try {
       await updateStatus({ [bin]: cancelled ? { cancelled: true, allocated: false } : { cancelled: false } })
@@ -125,9 +126,9 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
 
   function exportVisible() {
     downloadRowsCsv(
-      ['BIN', 'Created Date', 'Allocated', 'Cancelled'],
+      [name, 'Created Date', 'Allocated', 'Cancelled'],
       visible.map((r) => [r.bin, fmt(r.createdAt), isAllocated(r.bin) ? 'Yes' : 'No', status[r.bin]?.cancelled ? 'Yes' : 'No']),
-      isFiltered ? 'BIN_history_filtered.csv' : 'BIN_history.csv',
+      isFiltered ? `${name}_history_filtered.csv` : `${name}_history.csv`,
     )
   }
 
@@ -136,16 +137,16 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
     if (!win) return
     const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
     const body = visible.map((r) => `<tr><td>${esc(r.bin)}</td><td>${esc(stateOf(r.bin))}</td><td>${esc(fmt(r.createdAt))}</td></tr>`).join('')
-    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BIN History</title>
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${name} History</title>
       <style>body{font:14px Arial,sans-serif;color:#0f172a;padding:24px}h1{font-size:20px;margin:0 0 16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#f1f5f9}td:first-child{font-family:monospace}</style>
-      </head><body><h1>Issued BINs (${visible.length})</h1><table><thead><tr><th>BIN</th><th>Status</th><th>Created</th></tr></thead><tbody>${body}</tbody></table></body></html>`)
+      </head><body><h1>Issued ${name}s (${visible.length})</h1><table><thead><tr><th>${name}</th><th>Status</th><th>Created</th></tr></thead><tbody>${body}</tbody></table></body></html>`)
     win.document.close()
     win.focus()
     win.print()
   }
 
   async function clearAll() {
-    if (!confirm('Clear all BIN history for every user? Serial numbers will restart from 001.')) return
+    if (!confirm(`Clear all ${name} history for every user? Serial numbers will restart from 001.`)) return
     try {
       await clear()
       setPending({})
@@ -160,7 +161,7 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE))
   const shown = visible.slice((currentPage - 1) * PAGE, currentPage * PAGE)
 
-  // Header checkbox acts on every matching, non-cancelled BIN.
+  // Header checkbox acts on every matching, non-cancelled code.
   const allocatable = visible.filter((r) => !status[r.bin]?.cancelled)
   const allSelected = allocatable.length > 0 && allocatable.every((r) => isAllocated(r.bin))
   const someSelected = allocatable.some((r) => isAllocated(r.bin))
@@ -169,8 +170,8 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
   if (rows.length === 0) {
     return (
       <section className="bin-card">
-        <h2 className="bin-card-title">Issued BINs</h2>
-        <p className="bin-muted">No BINs generated yet. Generated BINs are saved in this browser.</p>
+        <h2 className="bin-card-title">Issued {name}s</h2>
+        <p className="bin-muted">No {name}s generated yet.</p>
       </section>
     )
   }
@@ -181,8 +182,8 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
         <div className="bin-filters">
           <div className="entries-search bin-search">
             <Search size={16} />
-            <input placeholder="Search BIN or date… e.g. LVW, 26L24, 12/24" value={query} spellCheck={false}
-              onChange={(e) => setQuery(e.target.value)} aria-label="Search BINs" />
+            <input placeholder={`Search ${name} or date… e.g. ${format.example.slice(0, 5)}, 12/24`} value={query} spellCheck={false}
+              onChange={(e) => setQuery(e.target.value)} aria-label={`Search ${name}s`} />
             {query && <button type="button" className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
           </div>
           <div className="bin-segmented" role="tablist" aria-label="Status filter">
@@ -219,7 +220,7 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
       </section>
 
       <div className="bin-toolbar">
-        <span className="bin-muted">{isFiltered ? `Showing ${visible.length} of ${rows.length}` : `${rows.length} BINs`}</span>
+        <span className="bin-muted">{isFiltered ? `Showing ${visible.length} of ${rows.length}` : `${rows.length} ${name}s`}</span>
         <div className="bin-actions">
           <button type="button" className="bin-link-button" onClick={printVisible} disabled={visible.length === 0}><Printer size={15} /> Print</button>
           <button type="button" className="bin-link-button" onClick={exportVisible} disabled={visible.length === 0}>
@@ -232,7 +233,7 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
       <section className="bin-card bin-card--flush">
         {visible.length === 0 ? (
           <p className="bin-empty">
-            No BINs match your filters. <button type="button" className="bin-link-button" onClick={clearFilters}>Clear filters</button>
+            No {name}s match your filters. <button type="button" className="bin-link-button" onClick={clearFilters}>Clear filters</button>
           </p>
         ) : (
           <div className="bin-table-wrap bin-table-wrap--scroll">
@@ -242,11 +243,11 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
                   <th className="bin-col-check">
                     <input type="checkbox" checked={allSelected} disabled={allocatable.length === 0}
                       ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected }}
-                      title={allSelected ? 'Unallocate all matching BINs' : 'Allocate all matching BINs'}
-                      aria-label={allSelected ? 'Unallocate all matching BINs' : 'Allocate all matching BINs'}
+                      title={allSelected ? `Unallocate all matching ${name}s` : `Allocate all matching ${name}s`}
+                      aria-label={allSelected ? `Unallocate all matching ${name}s` : `Allocate all matching ${name}s`}
                       onChange={(e) => allocatable.forEach((r) => stage(r.bin, e.target.checked))} />
                   </th>
-                  <th>BIN</th>
+                  <th>{name}</th>
                   <th>Status</th>
                   <th className="bin-col-right">Created</th>
                   <th className="bin-col-right"><span className="visually-hidden">Actions</span></th>
@@ -263,27 +264,27 @@ export default function BinHistory({ history }: { history: BinHistoryApi }) {
                       onClick={() => !cancelled && stage(r.bin, !allocated)}>
                       <td className="bin-col-check" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" checked={allocated} disabled={cancelled}
-                          title={cancelled ? 'Cancelled BINs cannot be allocated' : allocated ? 'Unmark allocated' : 'Mark as allocated'}
+                          title={cancelled ? `Cancelled ${name}s cannot be allocated` : allocated ? 'Unmark allocated' : 'Mark as allocated'}
                           aria-label={`Allocated: ${r.bin}`}
                           onChange={(e) => stage(r.bin, e.target.checked)} />
                       </td>
                       <td>
-                        <span className={cancelled ? 'bin-strike' : ''}><BinText bin={r.bin} dim={cancelled} /></span>
+                        <span className={cancelled ? 'bin-strike' : ''}><BinText bin={r.bin} lotLength={format.lotLength} dim={cancelled} /></span>
                       </td>
                       <td><StatusBadge state={state} /></td>
                       <td className="bin-col-right bin-nowrap">
                         {d.toLocaleDateString()} <small className="bin-muted">{d.toLocaleTimeString()}</small>
                       </td>
                       <td className="bin-col-right bin-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="icon-button bin-row-action" title="Copy BIN" aria-label={`Copy ${r.bin}`} onClick={() => copy(r.bin)}>
+                        <button type="button" className="icon-button bin-row-action" title={`Copy ${name}`} aria-label={`Copy ${r.bin}`} onClick={() => copy(r.bin)}>
                           {copiedBin === r.bin ? <Check size={15} className="icon--green" /> : <Copy size={15} />}
                         </button>
                         {cancelled ? (
-                          <button type="button" className="icon-button bin-row-action" title="Restore BIN" aria-label={`Restore ${r.bin}`} onClick={() => setCancelled(r.bin, false)}>
+                          <button type="button" className="icon-button bin-row-action" title={`Restore ${name}`} aria-label={`Restore ${r.bin}`} onClick={() => setCancelled(r.bin, false)}>
                             <RotateCcw size={15} />
                           </button>
                         ) : (
-                          <button type="button" className="icon-button bin-row-action" title="Cancel BIN" aria-label={`Cancel ${r.bin}`} onClick={() => setCancelled(r.bin, true)}>
+                          <button type="button" className="icon-button bin-row-action" title={`Cancel ${name}`} aria-label={`Cancel ${r.bin}`} onClick={() => setCancelled(r.bin, true)}>
                             <Ban size={15} />
                           </button>
                         )}
