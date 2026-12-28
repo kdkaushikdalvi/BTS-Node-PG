@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router-dom'
-import { Barcode, Battery, Boxes, ChevronLeft, Cpu, Layers, MoreHorizontal, Package, Wifi, X } from 'lucide-react'
+import { Barcode, Battery, Boxes, ChevronLeft, Cpu, Layers, Package, Wifi, X } from 'lucide-react'
 import BrandLogo from '../BrandLogo'
-import { getSession, getUserInitials } from '../../lib/session'
 
 interface SidebarProps {
   /** Mobile drawer open. */
@@ -13,8 +12,6 @@ interface SidebarProps {
 }
 
 export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }: SidebarProps) {
-  const user = getSession()
-  const userName = user?.name || user?.empcode || 'User'
   const classes = ['sidebar', open && 'sidebar-open', collapsed && 'sidebar-collapsed'].filter(Boolean).join(' ')
 
   return (
@@ -61,14 +58,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
           <span className="icon-chip icon-chip--red"><Boxes size={20} /></span><span className="nav-text">MIN Generator</span>
         </NavLink>
       </nav>
-
-      <div className="sidebar-bottom">
-        <div className="profile" title={collapsed ? userName : undefined}>
-          <div className="avatar">{getUserInitials(userName)}</div>
-          <div className="profile-copy"><strong>{userName}</strong><small>Personal space</small></div>
-          <MoreHorizontal className="profile-more" size={19} />
-        </div>
-      </div>
     </aside>
   )
 }

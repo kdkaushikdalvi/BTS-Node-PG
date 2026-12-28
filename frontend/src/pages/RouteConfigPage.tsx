@@ -3,7 +3,6 @@ import { ArrowDown, ArrowUp, Check, Pencil, Plus, RefreshCw, Route, Trash2, X } 
 import AppLayout from '../components/layout/AppLayout'
 import Modal from '../components/Modal'
 import { routesApi } from '../services/api'
-import { getSession } from '../lib/session'
 import { formatDateTime } from '../lib/format'
 import type { RouteLine, RouteStep } from '../types'
 import { STORAGE_HINT } from '../lib/storage'
@@ -108,8 +107,7 @@ export default function RouteConfigPage() {
         setLines((current) => current.map((line) => (line.id === updated.id ? updated : line)))
         setNotice(`Saved “${updated.name}”`)
       } else {
-        const user = getSession()
-        const created = await routesApi.create({ name, steps, createdBy: user?.empcode ?? '' })
+        const created = await routesApi.create({ name, steps, createdBy: '' })
         setLines((current) => [...current, created])
         setNotice(`Added “${created.name}”`)
       }

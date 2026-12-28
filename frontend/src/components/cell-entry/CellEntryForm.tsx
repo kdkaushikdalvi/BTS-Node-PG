@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Camera, ImagePlus } from 'lucide-react'
 import { entriesApi, scansApi } from '../../services/api'
-import { getSession } from '../../lib/session'
 import CameraScanner, { readCodeFromImage } from './CameraScanner'
 import type { ProductionEntry, ProductionEntryDraft } from '../../types'
 
@@ -22,8 +21,7 @@ interface CellEntryFormProps {
 }
 
 export default function CellEntryForm({ onSaved, onCancel, initialCell = '' }: CellEntryFormProps) {
-  // Testing person is always the logged-in user's employee code.
-  const [form, setForm] = useState<ProductionEntryDraft>(() => ({ ...emptyEntry, cell: initialCell, testingPersonEmployeeCode: getSession()?.empcode ?? '' }))
+  const [form, setForm] = useState<ProductionEntryDraft>(() => ({ ...emptyEntry, cell: initialCell }))
   const [error, setError] = useState('')
   const [scanStatus, setScanStatus] = useState('')
   const [saving, setSaving] = useState(false)
@@ -51,14 +49,9 @@ export default function CellEntryForm({ onSaved, onCancel, initialCell = '' }: C
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
-    const empcode = getSession()?.empcode
-    if (!empcode) {
-      setError('Your session has expired. Please log in again.')
-      return
-    }
     setSaving(true)
     try {
-      const entry = await entriesApi.create({ ...form, testingPersonEmployeeCode: empcode })
+      const entry = await entriesApi.create(form)
       onSaved(entry)
     } catch {
       setError('Could not submit the entry. Please try again.')

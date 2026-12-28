@@ -3,7 +3,6 @@ import { CircleAlert, Download, FileUp, Upload } from 'lucide-react'
 import { readSheet } from 'read-excel-file/browser'
 import Modal from '../Modal'
 import { entriesApi } from '../../services/api'
-import { getSession } from '../../lib/session'
 import type { ProductionEntry, ProductionEntryDraft, TestResult, TraceabilityResult } from '../../types'
 import { STORAGE_HINT } from '../../lib/storage'
 
@@ -322,7 +321,6 @@ function parseEntriesTable(grid: Grid, existing: Map<string, ProductionEntry>): 
   const missing = (['cell', 'chemistry', 'cellType', 'make'] as const).filter((key) => !columns.includes(key))
   if (missing.length) return `Missing column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Download the template to see the expected headers.`
 
-  const fallbackEmpcode = getSession()?.empcode ?? ''
   const seen = new Set<string>()
   const rows = body.map((cells, index): ParsedRow => {
     const line = index + 2
@@ -342,7 +340,7 @@ function parseEntriesTable(grid: Grid, existing: Map<string, ProductionEntry>): 
 
     const draft: ProductionEntryDraft = {
       cell, chemistry, cellType, make,
-      testingPersonEmployeeCode: value('testingPersonEmployeeCode') || fallbackEmpcode,
+      testingPersonEmployeeCode: value('testingPersonEmployeeCode'),
       helper: value('helper'),
     }
     const voltage = value('voltage')
@@ -445,7 +443,6 @@ export default function ImportEntriesModal({ existingEntries, variant = 'cells',
     const created: ProductionEntry[] = []
     const updated: ProductionEntry[] = []
     const failedCells: string[] = []
-    const empcode = getSession()?.empcode ?? ''
     // A row that still fails after retries is skipped and reported, so one bad write does not stop the rest.
     for (const [index, row] of validRows.entries()) {
       // Kept across the two steps below, so a retried save never creates the same cell twice.
@@ -453,7 +450,7 @@ export default function ImportEntriesModal({ existingEntries, variant = 'cells',
       try {
         if (row.traceability) {
           newId = row.existingId ? undefined : (await withRetry(() => entriesApi.create({
-            cell: row.cell!, chemistry, cellType, make, testingPersonEmployeeCode: empcode, helper: '',
+            cell: row.cell!, chemistry, cellType, make, testingPersonEmployeeCode: '', helper: '',
           }))).id
           const id = row.existingId ?? newId!
           const entry = await withRetry(() => entriesApi.saveTraceability(id, row.traceability!, { moduleCode: row.moduleCode, packCode: row.packCode }))
@@ -463,7 +460,7 @@ export default function ImportEntriesModal({ existingEntries, variant = 'cells',
         } else if (row.testResult) {
           created.push(await withRetry(() => entriesApi.create({
             cell: row.cell!, chemistry, cellType, make,
-            testingPersonEmployeeCode: empcode, helper: '', testResult: row.testResult,
+            testingPersonEmployeeCode: '', helper: '', testResult: row.testResult,
           })))
         } else {
           created.push(await withRetry(() => entriesApi.create(row.draft!)))

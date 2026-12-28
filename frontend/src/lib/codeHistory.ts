@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CodeFormat, Sequenced } from './codeFormat'
-import { STORAGE_HINT, readCollection, subscribeCollection, writeCollection } from './storage'
+import { STORAGE_HINT, clearCollection, listCollection, putRecord, putRecords, subscribeCollection } from './storage'
 
 export interface CodeStatus {
   allocated?: boolean
@@ -38,7 +38,7 @@ const docToBatch = <F extends Sequenced>(d: CodeDoc<F>): Batch<F> => ({
   id: d.id, createdAt: d.createdAt, lot: d.lot, from: d.sequence, to: d.sequence, fields: d.fields,
   status: { [d.sequence]: { allocated: !!d.allocated, cancelled: !!d.cancelled } },
 })
-// History is kept in the browser's localStorage (see storage.ts).
+// History is kept in PostgreSQL through the backend (see storage.ts).
 
 const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -74,16 +74,27 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
   }, [batches, format])
 
   /** Reads the stored history, as batches. */
-  const read = useCallback((): Batch<F>[] => perCode
-    ? readCollection<CodeDoc<F>>(BATCHES).map(docToBatch)
-    : readCollection<Batch<F>>(BATCHES), [BATCHES, perCode])
+  const read = useCallback(async (): Promise<Batch<F>[]> => perCode
+    ? (await listCollection<CodeDoc<F>>(BATCHES)).map(docToBatch)
+    : listCollection<Batch<F>>(BATCHES), [BATCHES, perCode])
 
-  // Load once, and again whenever another tab changes the history.
+  // Load once, and again periodically so codes issued on other devices show up.
   useEffect(() => {
-    const load = () => { setBatches(read().sort(newestFirst)); setLoading(false) }
-    load()
-    return subscribeCollection(BATCHES, load)
-  }, [BATCHES, read])
+    let active = true
+    const load = async () => {
+      try {
+        const next = await read()
+        if (active) setBatches(next.sort(newestFirst))
+      } catch {
+        if (active) setError(`Could not load the ${format.name} history. ${STORAGE_HINT}`)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    const unsubscribe = subscribeCollection(BATCHES, () => { void load() })
+    return () => { active = false; unsubscribe() }
+  }, [BATCHES, read, format.name])
 
   /** Runs a save; on failure shows why and rethrows, so callers keep what was not stored. */
   const persist = useCallback(async <T,>(action: string, run: () => Promise<T> | T): Promise<T> => {
@@ -100,10 +111,10 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
   /** Records a new batch. Resolves once it is stored; rejects if not (nothing is shown as issued). */
   const add = useCallback(
     (b: Omit<Batch<F>, 'id' | 'createdAt' | 'status'>) =>
-      persist(`save the new ${format.name}s`, () => {
+      persist(`save the new ${format.name}s`, async () => {
         const createdAt = new Date().toISOString()
-        // Read the stored history, not state, so codes issued in another tab are counted.
-        const current = read()
+        // Read the stored history, not state, so codes issued elsewhere are counted.
+        const current = await read()
         if (perCode) {
           // One record per code, named by the code. A code the user chose to issue again on purpose
           // ("Generate anyway") gets a unique name instead.
@@ -113,15 +124,15 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
             const repeat = current.some((x) => x.lot === b.lot && x.from <= sequence && sequence <= x.to)
             docs.push({ id: repeat ? `${code}-${newId()}` : code, code, lot: b.lot, sequence, createdAt, fields: b.fields, allocated: false, cancelled: false })
           }
-          writeCollection(BATCHES, [...readCollection<CodeDoc<F>>(BATCHES), ...docs])
+          await putRecords(BATCHES, docs)
           const added = docs.map(docToBatch)
           setBatches([...added, ...current].sort(newestFirst))
           return added[0]
         }
         const repeat = current.some((x) => x.lot === b.lot && x.from === b.from)
         const saved: Batch<F> = { ...b, id: repeat ? `${b.lot}-${b.from}-${newId()}` : `${b.lot}-${b.from}`, createdAt, status: {} }
+        await putRecord(BATCHES, saved)
         const next = [saved, ...current]
-        writeCollection(BATCHES, next)
         setBatches(next.sort(newestFirst))
         return saved
       }),
@@ -130,8 +141,8 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
 
   const clear = useCallback(
     () =>
-      persist('clear history', () => {
-        writeCollection(BATCHES, [])
+      persist('clear history', async () => {
+        await clearCollection(BATCHES)
         setBatches([])
       }),
     [persist, BATCHES],
@@ -140,8 +151,8 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
   /** Saves status changes for one or more codes; flags left out keep their current value. */
   const updateStatus = useCallback(
     (changes: Record<string, CodeStatus>) =>
-      persist('save the changes', () => {
-        const current = read()
+      persist('save the changes', async () => {
+        const current = await read()
         const applied = new Map<string, Record<string, CodeStatus>>()
         for (const [code, patch] of Object.entries(changes))
           for (const { batch, seq } of batchesOf(current, code, lotLength)) {
@@ -151,13 +162,13 @@ export function useCodeHistory<F extends Sequenced>(format: CodeFormat<F>) {
             applied.set(batch.id, s)
           }
         if (perCode) {
-          const docs = readCollection<CodeDoc<F>>(BATCHES).map((d) => {
+          const docs = (await listCollection<CodeDoc<F>>(BATCHES)).flatMap((d) => {
             const s = applied.get(d.id)?.[d.sequence]
-            return s ? { ...d, allocated: !!s.allocated, cancelled: !!s.cancelled } : d
+            return s ? [{ ...d, allocated: !!s.allocated, cancelled: !!s.cancelled }] : []
           })
-          writeCollection(BATCHES, docs)
+          await putRecords(BATCHES, docs)
         } else {
-          writeCollection(BATCHES, readCollection<Batch<F>>(BATCHES).map((b) => (applied.has(b.id) ? { ...b, status: applied.get(b.id) } : b)))
+          await putRecords(BATCHES, current.filter((b) => applied.has(b.id)).map((b) => ({ ...b, status: applied.get(b.id) })))
         }
         setBatches(current.map((b) => (applied.has(b.id) ? { ...b, status: applied.get(b.id) } : b)).sort(newestFirst))
       }),

@@ -9,5 +9,10 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     allowedHosts: ['.loca.lt'],
+    // The browser calls /api on this server (same origin, also over HTTPS from phones);
+    // Vite forwards it to the Node backend.
+    proxy: {
+      '/api': 'http://localhost:3001',
+    },
   },
 })

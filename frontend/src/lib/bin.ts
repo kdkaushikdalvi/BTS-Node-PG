@@ -182,6 +182,7 @@ export const BIN_FORMAT: CodeFormat<BinFields> = {
   decode,
   segments,
   storage: {
-    collection: 'binBatches',
+    collection: 'binCodes',
+    perCode: true,
   },
 }
