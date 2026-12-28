@@ -164,8 +164,8 @@ export default function CodeGenerator<F extends Sequenced>({
 
           <div className="entry-form-footer">
             <button type="button" className="entry-cancel" onClick={reset}>Reset</button>
-            <button type="button" className={`entry-submit bin-generate-button${generated ? ' is-generated' : ''}`} disabled={errors.length > 0 || saving || history.loading || generated} onClick={generate}>
-              {history.loading ? 'Loading…' : saving ? 'Saving…' : generated ? <><Check size={16} /> Generated</> : generateLabel}
+            <button type="button" className="entry-submit bin-generate-button" disabled={errors.length > 0 || saving || history.loading} onClick={generate}>
+              {history.loading ? 'Loading…' : saving ? 'Saving…' : generateLabel}
             </button>
           </div>
         </div>

@@ -8,7 +8,7 @@ const { Pool, Client } = pg;
 
 const dbConfig = {
   host: process.env.PGHOST || "localhost",
-  port: Number(process.env.PGPORT) || 5432,
+  port: Number(process.env.PGPORT) || 5433,
   database: process.env.PGDATABASE || "bts-db",
   user: process.env.PGUSER || "postgres",
   password: process.env.PGPASSWORD,

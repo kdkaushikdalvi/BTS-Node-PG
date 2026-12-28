@@ -43,24 +43,6 @@
     width: 100%;
   }
 }
-
-.entry-submit.is-generated {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  background: #21864a;
-  animation: generated-confirm 0.24s ease-out;
-
-  &:hover { background: #176c39; }
-}
-
-@keyframes generated-confirm {
-  0% { transform: scale(0.96); }
-  65% { transform: scale(1.04); }
-  100% { transform: scale(1); }
-}
-
 // Secondary (outlined) button.
 .entry-cancel {
   height: 43px;
@@ -97,4 +79,10 @@
   &:hover {
     background: $danger-dark;
   }
+}
+
+@keyframes generated-confirm {
+  0% { transform: scale(0.96); }
+  65% { transform: scale(1.04); }
+  100% { transform: scale(1); }
 }

@@ -392,7 +392,7 @@ $stat-tones: (
   }
 }
 
-.bin-generate-button:disabled:not(.is-generated) {
+.bin-generate-button:disabled {
   background: #9aa6b7;
   color: #fff;
   cursor: not-allowed;
