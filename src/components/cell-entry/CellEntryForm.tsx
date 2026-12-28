@@ -38,7 +38,7 @@ export default function CellEntryForm({ onSaved, onCancel, initialCell = '' }: C
         if (!active || scans.length === 0) return
         cursor = Math.max(cursor, ...scans.map((scan) => scan.createdAt))
         acceptScannedValue(scans[scans.length - 1].value)
-      } catch { /* The phone inbox is optional when running an older server. */ }
+      } catch { /* The scan inbox is optional. */ }
     }
     const timer = window.setInterval(() => { void poll() }, 800)
     return () => { active = false; window.clearInterval(timer) }

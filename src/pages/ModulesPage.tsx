@@ -9,7 +9,7 @@ import CameraScanner from '../components/cell-entry/CameraScanner'
 import { entriesApi, modulesApi, scansApi } from '../services/api'
 import { formatDateTime, formatReading } from '../lib/format'
 import type { ModuleRecord, ProductionEntry } from '../types'
-import { DATABASE_HINT } from '../lib/firebase'
+import { STORAGE_HINT } from '../lib/storage'
 
 interface ModuleCard {
   code: string
@@ -86,7 +86,7 @@ export default function ModulesPage() {
       if (!records) setNotice('Could not read module records; they will not be updated.')
       setEntries(loadedEntries)
     } catch {
-      setLoadError(`Could not load modules. ${DATABASE_HINT}`)
+      setLoadError(`Could not load modules. ${STORAGE_HINT}`)
     } finally {
       setLoading(false)
     }
@@ -108,7 +108,7 @@ export default function ModulesPage() {
           values.shift()
         }
         if (values.length) setScannedCells((current) => [...new Set([...current, ...values])])
-      } catch { setNotice('Could not read scanner. Check that the server is running.') }
+      } catch { setNotice('Could not read scanner.') }
     }, 500)
     return () => window.clearInterval(timer)
   }, [scanEnabled, scanCursor, awaitingModuleCode])
@@ -242,7 +242,7 @@ export default function ModulesPage() {
     const cells = pendingRemove.flatMap((module) => module.cells).filter((cell) => stillLinked.has(cell.id))
     const what = pendingRemove.length === 1 ? `Module ${pendingRemove[0].code}` : `All ${pendingRemove.length} modules`
     try {
-      // One request per cell (json-server has no bulk update); sequential keeps db.json writes orderly.
+      // One cell at a time, so a failure part-way leaves the rest untouched.
       for (const cell of cells) {
         const updated = await entriesApi.clearModule(cell.id)
         setEntries((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)))

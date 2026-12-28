@@ -79,7 +79,7 @@ export interface CellGroup {
   createdAt: string
 }
 
-/** A battery module's own record (Firestore `modules`), kept in step with its cells' moduleCode by the Modules page. */
+/** A battery module's own record (stored `modules`), kept in step with its cells' moduleCode by the Modules page. */
 export interface ModuleRecord {
   /** The module code, URI-encoded so it is a valid document id. */
   id: string

@@ -7,7 +7,7 @@ import CellDetails from '../components/cell-entry/CellDetails'
 import { entriesApi } from '../services/api'
 import { formatDateTime } from '../lib/format'
 import type { ProductionEntry } from '../types'
-import { DATABASE_HINT } from '../lib/firebase'
+import { STORAGE_HINT } from '../lib/storage'
 
 interface PackModule {
   code: string
@@ -53,7 +53,7 @@ export default function PacksPage() {
     try {
       setEntries(await entriesApi.list())
     } catch {
-      setLoadError(`Could not load packs. ${DATABASE_HINT}`)
+      setLoadError(`Could not load packs. ${STORAGE_HINT}`)
     } finally {
       setLoading(false)
     }
@@ -147,7 +147,7 @@ export default function PacksPage() {
     const cells = pendingRemove.flatMap((pack) => pack.cells).filter((cell) => remaining.has(cell.id))
     const what = pendingRemove.length === 1 ? `Pack ${pendingRemove[0].code}` : `All ${pendingRemove.length} packs`
     try {
-      // One request per cell (json-server has no bulk update/delete); sequential keeps db.json writes orderly.
+      // One cell at a time, so a failure part-way leaves the rest untouched.
       for (const cell of cells) {
         if (action === 'delete') {
           await entriesApi.remove(cell.id)

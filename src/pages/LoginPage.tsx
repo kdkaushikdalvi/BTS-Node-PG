@@ -2,14 +2,13 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import BrandLogo from '../components/BrandLogo'
 import { saveSession } from '../lib/session'
-import { signInWithEmailAndPassword } from 'firebase/auth'
-import { auth, emailForEmployeeCode, firebaseEnabled } from '../lib/firebase'
+import { hashPassword } from '../lib/auth'
 import { usersApi } from '../services/api'
 
 export default function LoginPage() {
   const navigate = useNavigate()
-  const [empcode, setEmpcode] = useState(__DEV_LOGIN__?.empcode ?? '')
-  const [password, setPassword] = useState(__DEV_LOGIN__?.password ?? '')
+  const [empcode, setEmpcode] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -18,20 +17,15 @@ export default function LoginPage() {
     setError('')
     setSaving(true)
     try {
-      if (firebaseEnabled && auth) {
-        const credential = await signInWithEmailAndPassword(auth, emailForEmployeeCode(empcode), password)
-        const profile = await usersApi.findById(credential.user.uid)
-        if (!profile) throw new Error('Account profile is missing. Contact an administrator.')
-        saveSession(profile)
-      } else {
-        // Local preview mode remains available when Firebase config is not set.
-        saveSession({ id: `mock-${empcode.trim() || 'user'}`, name: empcode.trim() || 'Demo User', empcode: empcode.trim() || 'demo' })
+      const user = await usersApi.findByEmpcode(empcode)
+      if (!user || user.passwordHash !== await hashPassword(password)) {
+        setError('Could not sign in. Check your employee code and password.')
+        return
       }
+      saveSession(user)
       navigate('/', { replace: true })
-    } catch (cause) {
-      setError(cause instanceof Error && cause.message.startsWith('Account profile')
-        ? cause.message
-        : 'Could not sign in. Check your employee code and password.')
+    } catch {
+      setError('Could not sign in. Check your employee code and password.')
     } finally {
       setSaving(false)
     }

@@ -6,7 +6,7 @@ import { routesApi } from '../services/api'
 import { getSession } from '../lib/session'
 import { formatDateTime } from '../lib/format'
 import type { RouteLine, RouteStep } from '../types'
-import { DATABASE_HINT } from '../lib/firebase'
+import { STORAGE_HINT } from '../lib/storage'
 
 /** Stations a new line starts with: the cabinet assembly flow. */
 const DEFAULT_STEPS = [
@@ -44,7 +44,7 @@ export default function RouteConfigPage() {
     try {
       setLines(await routesApi.list())
     } catch {
-      setLoadError(`Could not load route lines. ${DATABASE_HINT}`)
+      setLoadError(`Could not load route lines. ${STORAGE_HINT}`)
     } finally {
       setLoading(false)
     }

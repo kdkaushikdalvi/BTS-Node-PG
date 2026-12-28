@@ -5,17 +5,21 @@ export type SessionUser = Pick<LocalUser, 'id' | 'name' | 'empcode'> & {
   loginAt?: string
 }
 
-// UI profile cache only; account records and credentials remain in the database/Auth.
-// The cache is intentionally cleared by a page reload and never persisted in browser storage.
-let currentSession: SessionUser | null = null
+// The signed-in user, kept in localStorage so a page reload stays logged in.
+const SESSION_KEY = 'bts:session'
 
 export function saveSession(user: Pick<LocalUser, 'id' | 'name' | 'empcode'>) {
   const session: SessionUser = { id: user.id, name: user.name, empcode: user.empcode, loginAt: new Date().toISOString() }
-  currentSession = session
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session))
 }
 
 export function getSession(): SessionUser | null {
-  return currentSession
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    return raw ? JSON.parse(raw) as SessionUser : null
+  } catch {
+    return null
+  }
 }
 
 export function getUserInitials(name: string) {
@@ -26,9 +30,9 @@ export function getUserInitials(name: string) {
 }
 
 export function hasSession() {
-  return currentSession !== null
+  return getSession() !== null
 }
 
 export function clearSession() {
-  currentSession = null
+  localStorage.removeItem(SESSION_KEY)
 }

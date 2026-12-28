@@ -1,23 +1,8 @@
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, type Query, setDoc, updateDoc, where } from 'firebase/firestore'
-import { db, firebaseEnabled } from '../lib/firebase'
+import { readCollection, writeCollection } from '../lib/storage'
 import type { CellGroup, LocalUser, LocalUserDraft, ModuleRecord, ProductionEntry, ProductionEntryDraft, RouteLine, RouteLineDraft, TestResult, TraceabilityResult } from '../types'
 
 type Collection = 'users' | 'cellEntries' | 'cellGroups' | 'routeLines' | 'modules' | 'scans'
 type Doc = { id: string }
-
-/** The few operations the app needs, backed by Firestore when configured, else by json-server. */
-interface Store {
-  list<T extends Doc>(name: Collection, sortBy: string, order: 'asc' | 'desc'): Promise<T[]>
-  /** Documents whose `field` equals `value`. */
-  findBy<T extends Doc>(name: Collection, field: string, value: string): Promise<T[]>
-  create<T extends Doc>(name: Collection, data: T): Promise<T>
-  patch<T extends Doc>(name: Collection, id: string, changes: object): Promise<T>
-  /** Overwrites an existing document. */
-  replace<T extends Doc>(name: Collection, data: T): Promise<T>
-  remove(name: Collection, id: string): Promise<void>
-  /** Scan inbox: scans newer than `after` (ms), oldest first. */
-  scansAfter(after: number): Promise<Scan[]>
-}
 
 export type Scan = { id: string, value: string, createdAt: number }
 
@@ -26,82 +11,49 @@ function sortDocs<T>(docs: T[], sortBy: string, order: 'asc' | 'desc') {
   return docs.sort((a, b) => (order === 'asc' ? 1 : -1) * key(a).localeCompare(key(b)))
 }
 
-function firestoreStore(firestore: NonNullable<typeof db>): Store {
-  const read = async <T>(q: Query) =>
-    (await getDocs(q)).docs.map((snapshot) => ({ ...(snapshot.data() as object), id: snapshot.id }) as T)
+/** Drops undefined fields, as saving to a database through JSON would. */
+const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
-  return {
-    list: (name, sortBy, order) => read(query(collection(firestore, name), orderBy(sortBy, order))),
-    // Sorted here rather than in the query, so no composite index is needed.
-    findBy: async (name, field, value) =>
-      sortDocs(await read(query(collection(firestore, name), where(field, '==', value))), 'createdAt', 'desc'),
-    create: async (name, data) => {
-      await setDoc(doc(firestore, name, data.id), data)
-      return data
-    },
-    patch: async <T extends Doc>(name: Collection, id: string, changes: object) => {
-      const ref = doc(firestore, name, id)
-      await updateDoc(ref, { ...changes })
-      return { ...(await getDoc(ref)).data(), id } as T
-    },
-    replace: async (name, data) => {
-      await setDoc(doc(firestore, name, data.id), data)
-      return data
-    },
-    remove: (name, id) => deleteDoc(doc(firestore, name, id)),
-    scansAfter: (after) =>
-      read(query(collection(firestore, 'scans'), where('createdAt', '>', after), orderBy('createdAt', 'asc'), limit(100))),
-  }
+/** The few operations the app needs, backed by the browser's localStorage. */
+const store = {
+  list: async <T extends Doc>(name: Collection, sortBy: string, order: 'asc' | 'desc') =>
+    sortDocs(readCollection<T>(name), sortBy, order),
+  /** Documents whose `field` equals `value`, newest first. */
+  findBy: async <T extends Doc>(name: Collection, field: string, value: string) =>
+    sortDocs(readCollection<T>(name).filter((item) => (item as Record<string, unknown>)[field] === value), 'createdAt', 'desc'),
+  create: async <T extends Doc>(name: Collection, data: T) => {
+    const saved = clean(data)
+    writeCollection(name, [...readCollection<T>(name).filter((item) => item.id !== saved.id), saved])
+    return saved
+  },
+  patch: async <T extends Doc>(name: Collection, id: string, changes: object) => {
+    const items = readCollection<T>(name)
+    const index = items.findIndex((item) => item.id === id)
+    if (index < 0) throw new Error(`Record ${id} not found`)
+    items[index] = clean({ ...items[index], ...changes })
+    writeCollection(name, items)
+    return items[index]
+  },
+  /** Overwrites an existing document. */
+  replace: async <T extends Doc>(name: Collection, data: T) => {
+    const saved = clean(data)
+    writeCollection(name, readCollection<T>(name).map((item) => (item.id === saved.id ? saved : item)))
+    return saved
+  },
+  remove: async (name: Collection, id: string) => {
+    writeCollection(name, readCollection<Doc>(name).filter((item) => item.id !== id))
+  },
 }
-
-// Always /api: in dev Vite proxies it to json-server (vite.config.ts); in production server.js serves it.
-const API_URL = import.meta.env.VITE_API_URL ?? '/api'
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-  })
-
-  if (!response.ok) {
-    throw new Error(`Local database request failed (${response.status})`)
-  }
-
-  if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
-}
-
-const jsonServerStore: Store = {
-  list: (name, sortBy, order) => request(`/${name}?_sort=${sortBy}&_order=${order}`),
-  findBy: (name, field, value) =>
-    request(`/${name}?${field}=${encodeURIComponent(value)}&_sort=createdAt&_order=desc`),
-  create: (name, data) => request(`/${name}`, { method: 'POST', body: JSON.stringify(data) }),
-  patch: (name, id, changes) =>
-    request(`/${name}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) }),
-  replace: (name, data) =>
-    request(`/${name}/${encodeURIComponent(data.id)}`, { method: 'PUT', body: JSON.stringify(data) }),
-  remove: (name, id) => request(`/${name}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  // dev-server.js exposes json-server filters; server.js has its own in-memory inbox.
-  scansAfter: (after) => request(import.meta.env.DEV ? `/scans?createdAt_gte=${after + 1}` : `/scans?after=${after}`),
-}
-
-const store: Store = db ? firestoreStore(db) : jsonServerStore
 
 export const usersApi = {
   findByEmpcode: async (empcode: string) => {
-    const users = await store.findBy<LocalUser>('users', 'empcode', empcode)
-    return users[0] ?? null
+    const wanted = empcode.trim().toLowerCase()
+    return readCollection<LocalUser>('users').find((user) => user.empcode.toLowerCase() === wanted) ?? null
   },
-  findById: async (id: string) => {
-    if (firebaseEnabled && db) {
-      const user = await getDoc(doc(db, 'users', id))
-      return user.exists() ? ({ ...user.data(), id: user.id } as LocalUser) : null
-    }
-    const users = await store.findBy<LocalUser>('users', 'id', id)
-    return users[0] ?? null
-  },
+  findById: async (id: string) => readCollection<LocalUser>('users').find((user) => user.id === id) ?? null,
   create: (draft: LocalUserDraft, id: string = crypto.randomUUID()) =>
     store.create<LocalUser>('users', { ...draft, id, createdAt: new Date().toISOString() }),
+  setPasswordHash: (id: string, passwordHash: string) => store.patch<LocalUser>('users', id, { passwordHash }),
 }
 
 export const entriesApi = {
@@ -137,7 +89,7 @@ export const groupsApi = {
 }
 
 export const modulesApi = {
-  /** Document id for a module code ('/' is not allowed in Firestore ids). */
+  /** Record id for a module code. */
   idFor: (code: string) => encodeURIComponent(code),
   list: () => store.list<ModuleRecord>('modules', 'createdAt', 'desc'),
   /** Creates the record, or overwrites it when `exists`. */
@@ -155,8 +107,16 @@ export const routesApi = {
   remove: (id: string) => store.remove('routeLines', id),
 }
 
-/** Inbox that lets a phone (wireless scanner page) deliver codes to the desktop browser. */
+/**
+ * Inbox that lets the wireless scanner page deliver codes to the cell entry and modules pages.
+ * With localStorage this only reaches other tabs of the same browser, not another device.
+ */
 export const scansApi = {
-  send: (value: string) => store.create<Scan>('scans', { id: crypto.randomUUID(), value, createdAt: Date.now() }),
-  after: (cursor: number) => store.scansAfter(cursor),
+  send: async (value: string) => {
+    const scan: Scan = { id: crypto.randomUUID(), value, createdAt: Date.now() }
+    writeCollection('scans', [...readCollection<Scan>('scans'), scan].slice(-100))
+    return scan
+  },
+  after: async (cursor: number) =>
+    readCollection<Scan>('scans').filter((scan) => scan.createdAt > cursor).sort((a, b) => a.createdAt - b.createdAt),
 }

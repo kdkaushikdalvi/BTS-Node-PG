@@ -1,31 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth'
 import Modal from '../Modal'
-import { auth } from '../../lib/firebase'
+import { hashPassword } from '../../lib/auth'
+import { getSession } from '../../lib/session'
+import { usersApi } from '../../services/api'
 
 const MIN_LENGTH = 8
 
-function messageFor(cause: unknown) {
-  const code = (cause as { code?: string } | null)?.code
-  switch (code) {
-    case 'auth/wrong-password':
-    case 'auth/invalid-credential':
-      return 'Your current password is not correct.'
-    case 'auth/weak-password':
-      return `Choose a stronger password (at least ${MIN_LENGTH} characters).`
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Wait a few minutes and try again.'
-    case 'auth/network-request-failed':
-      return 'No connection. Check your network and try again.'
-    case 'auth/requires-recent-login':
-    case 'auth/user-token-expired':
-      return 'Your session has expired. Log out, log in again, then change your password.'
-    default:
-      return 'Could not change the password. Try again.'
-  }
-}
-
-/** Changes the signed-in user's Firebase Auth password after confirming the current one. */
+/** Changes the signed-in user's password after confirming the current one. */
 export default function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -34,24 +15,24 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState(false)
 
-  const user = auth?.currentUser ?? null
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     if (next.length < MIN_LENGTH) return setError(`The new password must be at least ${MIN_LENGTH} characters.`)
     if (next !== confirm) return setError('The new passwords do not match.')
     if (next === current) return setError('The new password must be different from the current one.')
-    if (!user?.email) return setError('You are not signed in. Log in again, then change your password.')
+    const session = getSession()
+    if (!session) return setError('You are not signed in. Log in again, then change your password.')
 
     setSaving(true)
     try {
-      // Firebase only lets a recently signed-in user change the password, so confirm the current one first.
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current))
-      await updatePassword(user, next)
+      const user = await usersApi.findById(session.id)
+      if (!user) return setError('Your account was not found. Log in again, then change your password.')
+      if (user.passwordHash !== await hashPassword(current)) return setError('Your current password is not correct.')
+      await usersApi.setPasswordHash(user.id, await hashPassword(next))
       setDone(true)
-    } catch (cause) {
-      setError(messageFor(cause))
+    } catch {
+      setError('Could not change the password. Try again.')
     } finally {
       setSaving(false)
     }
@@ -59,12 +40,7 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
 
   return (
     <Modal title="Change password" eyebrow="ACCOUNT" onClose={onClose}>
-      {!auth ? (
-        <>
-          <p className="entry-status">Passwords can only be changed when the app is connected to Firebase. Local preview mode has no passwords.</p>
-          <div className="entry-form-actions"><button className="entry-submit" type="button" onClick={onClose}>Close</button></div>
-        </>
-      ) : done ? (
+      {done ? (
         <>
           <p className="entry-status" role="status">Your password has been changed. Use the new password next time you log in.</p>
           <div className="entry-form-actions"><button className="entry-submit" type="button" onClick={onClose}>Done</button></div>

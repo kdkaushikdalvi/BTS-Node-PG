@@ -4,21 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev:static": "vite",
-    "server": "node dev-server.js",
-    "dev": "concurrently -k \"npm run server\" \"npm run dev:static -- --host 0.0.0.0\"",
+    "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "start": "node server.js",
-    "firebase:import": "node scripts/import-to-firestore.js",
-    "firebase:create-admin": "node scripts/create-admin.js"
+    "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
     "barcode-detector": "^3.2.5",
-    "concurrently": "^9.1.2",
-    "firebase": "^13.5.1",
-    "json-server": "^0.17.4",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

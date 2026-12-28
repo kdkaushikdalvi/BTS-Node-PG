@@ -7,7 +7,7 @@ import CellDetails from './CellDetails'
 import { entriesApi, groupsApi } from '../../services/api'
 import { formatDateTime, formatReading } from '../../lib/format'
 import type { CellGroup, ProductionEntry, ProductionEntryDraft } from '../../types'
-import { DATABASE_HINT } from '../../lib/firebase'
+import { STORAGE_HINT } from '../../lib/storage'
 
 const COLUMNS = ['Cell Code', 'Voltage', 'IR', 'Date']
 
@@ -63,7 +63,7 @@ export default function CellEntries() {
       setEntries(entryList)
       setGroups(groupList)
     } catch {
-      setLoadError(`Could not load cell entries. ${DATABASE_HINT}`)
+      setLoadError(`Could not load cell entries. ${STORAGE_HINT}`)
     } finally {
       setLoading(false)
     }
@@ -108,7 +108,7 @@ export default function CellEntries() {
     try {
       await Promise.all(groups.map((group) => groupsApi.remove(group.id)))
       setGroups([])
-      // One request per entry (json-server has no bulk delete); sequential keeps db.json writes orderly.
+      // One entry at a time, so a failure part-way leaves the rest untouched.
       for (const entry of entries) {
         await entriesApi.remove(entry.id)
         setEntries((current) => current.filter((item) => item.id !== entry.id))
@@ -116,7 +116,7 @@ export default function CellEntries() {
       setNotice('All cell entries and groups deleted')
       setWipeOpen(false)
     } catch {
-      setWipeError(`Could not delete everything. Some data may remain. ${DATABASE_HINT}`)
+      setWipeError(`Could not delete everything. Some data may remain. ${STORAGE_HINT}`)
       void loadEntries()
     } finally {
       setWiping(false)

@@ -1,7 +1,6 @@
 node_modules
 dist
 *.tsbuildinfo
-deploy-db.json
 .env.local
 .env.*.local
 .firebase/

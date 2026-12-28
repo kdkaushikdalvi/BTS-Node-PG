@@ -1,5 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Cpu, Wifi } from 'lucide-react'
 import RequireLogin from './routes/RequireLogin'
 import BinGeneratorPage from './pages/BinGeneratorPage'
@@ -13,18 +12,10 @@ import PlaceholderPage from './pages/PlaceholderPage'
 import RegistrationPage from './pages/RegistrationPage'
 import RouteConfigPage from './pages/RouteConfigPage'
 import WirelessScannerPage from './pages/WirelessScannerPage'
-import { trackPageView } from './lib/firebase'
-
-function AnalyticsTracker() {
-  const { pathname } = useLocation()
-  useEffect(() => { void trackPageView(pathname) }, [pathname])
-  return null
-}
 
 export default function App() {
   return (
     <BrowserRouter>
-      <AnalyticsTracker />
       <Routes>
         <Route path="/" element={<RequireLogin><CellEntryPage /></RequireLogin>} />
         <Route path="/cell-groups" element={<RequireLogin><CellGroupsPage /></RequireLogin>} />

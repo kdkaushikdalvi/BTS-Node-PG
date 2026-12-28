@@ -2,8 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Clock, ExternalLink, IdCard, KeyRound, LogOut, Menu, RefreshCw } from 'lucide-react'
 import { clearSession, getSession, getUserInitials } from '../../lib/session'
-import { signOut } from 'firebase/auth'
-import { auth } from '../../lib/firebase'
 import ChangePasswordModal from './ChangePasswordModal'
 
 function formatLoginTime(value?: string) {
@@ -51,7 +49,6 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
   const userName = user?.name || user?.empcode || 'User'
 
   async function logout() {
-    if (auth) await signOut(auth)
     clearSession()
     navigate('/login', { replace: true })
   }
