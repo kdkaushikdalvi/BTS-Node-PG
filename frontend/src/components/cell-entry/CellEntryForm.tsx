@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Camera, ImagePlus } from 'lucide-react'
+import { useAuth } from '../../auth/AuthContext'
 import { entriesApi, scansApi } from '../../services/api'
 import CameraScanner, { readCodeFromImage } from './CameraScanner'
 import type { ProductionEntry, ProductionEntryDraft } from '../../types'
@@ -21,7 +22,9 @@ interface CellEntryFormProps {
 }
 
 export default function CellEntryForm({ onSaved, onCancel, initialCell = '' }: CellEntryFormProps) {
-  const [form, setForm] = useState<ProductionEntryDraft>(() => ({ ...emptyEntry, cell: initialCell }))
+  const { user } = useAuth()
+  // Testing person is always the logged-in user's employee code.
+  const [form, setForm] = useState<ProductionEntryDraft>(() => ({ ...emptyEntry, cell: initialCell, testingPersonEmployeeCode: user?.empcode ?? '' }))
   const [error, setError] = useState('')
   const [scanStatus, setScanStatus] = useState('')
   const [saving, setSaving] = useState(false)

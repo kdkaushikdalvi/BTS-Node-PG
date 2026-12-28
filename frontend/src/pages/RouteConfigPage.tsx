@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, RefreshCw, Route, Trash2, X } from 'lucide-react'
+import { useAuth } from '../auth/AuthContext'
 import AppLayout from '../components/layout/AppLayout'
 import Modal from '../components/Modal'
 import { routesApi } from '../services/api'
@@ -26,6 +27,7 @@ interface EditorState {
 }
 
 export default function RouteConfigPage() {
+  const { user } = useAuth()
   const [lines, setLines] = useState<RouteLine[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -107,7 +109,7 @@ export default function RouteConfigPage() {
         setLines((current) => current.map((line) => (line.id === updated.id ? updated : line)))
         setNotice(`Saved “${updated.name}”`)
       } else {
-        const created = await routesApi.create({ name, steps, createdBy: '' })
+        const created = await routesApi.create({ name, steps, createdBy: user?.empcode ?? '' })
         setLines((current) => [...current, created])
         setNotice(`Added “${created.name}”`)
       }

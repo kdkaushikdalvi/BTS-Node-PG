@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react'
 import { CircleAlert, Download, FileUp, Upload } from 'lucide-react'
 import { readSheet } from 'read-excel-file/browser'
 import Modal from '../Modal'
+import { useAuth } from '../../auth/AuthContext'
 import { entriesApi } from '../../services/api'
 import type { ProductionEntry, ProductionEntryDraft, TestResult, TraceabilityResult } from '../../types'
 import { STORAGE_HINT } from '../../lib/storage'
@@ -389,6 +390,9 @@ interface ImportEntriesModalProps {
 }
 
 export default function ImportEntriesModal({ existingEntries, variant = 'cells', onImported, onClose }: ImportEntriesModalProps) {
+  const { user } = useAuth()
+  // Recorded as the testing person when the file does not name one.
+  const empcode = user?.empcode ?? ''
   const [fileName, setFileName] = useState('')
   const [parsed, setParsed] = useState<ParsedFile | null>(null)
   const [error, setError] = useState('')
@@ -450,7 +454,7 @@ export default function ImportEntriesModal({ existingEntries, variant = 'cells',
       try {
         if (row.traceability) {
           newId = row.existingId ? undefined : (await withRetry(() => entriesApi.create({
-            cell: row.cell!, chemistry, cellType, make, testingPersonEmployeeCode: '', helper: '',
+            cell: row.cell!, chemistry, cellType, make, testingPersonEmployeeCode: empcode, helper: '',
           }))).id
           const id = row.existingId ?? newId!
           const entry = await withRetry(() => entriesApi.saveTraceability(id, row.traceability!, { moduleCode: row.moduleCode, packCode: row.packCode }))
@@ -460,10 +464,10 @@ export default function ImportEntriesModal({ existingEntries, variant = 'cells',
         } else if (row.testResult) {
           created.push(await withRetry(() => entriesApi.create({
             cell: row.cell!, chemistry, cellType, make,
-            testingPersonEmployeeCode: '', helper: '', testResult: row.testResult,
+            testingPersonEmployeeCode: empcode, helper: '', testResult: row.testResult,
           })))
         } else {
-          created.push(await withRetry(() => entriesApi.create(row.draft!)))
+          created.push(await withRetry(() => entriesApi.create({ ...row.draft!, testingPersonEmployeeCode: row.draft!.testingPersonEmployeeCode || empcode })))
         }
       } catch {
         failedCells.push(row.cell ?? `row ${row.line}`)

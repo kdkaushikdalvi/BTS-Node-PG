@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "dotenv": "^18.0.10",
+    "nodemailer": "^11.4.1",
     "pg": "^8.23.1"
   }
 }

@@ -1,6 +1,6 @@
 @use '../abstracts' as *;
 
-// Login + registration pages.
+// Login, registration and password reset pages.
 .registration-page {
   min-height: 100vh;
   padding: 30px 18px;
@@ -151,8 +151,20 @@
   }
 }
 
-.submit-arrow {
-  transform: rotate(180deg);
+a.registration-submit {
+  text-decoration: none;
+}
+
+.registration-submit--full {
+  width: 100%;
+}
+
+.registration-forgot {
+  justify-self: end;
+  color: #748568;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .registration-error {
@@ -173,34 +185,4 @@
     font-weight: 600;
     text-decoration: none;
   }
-}
-
-// Registration success state.
-.success-card {
-  text-align: center;
-
-  .registration-brand {
-    justify-content: flex-start;
-    text-align: left;
-  }
-  .registration-eyebrow {
-    margin-bottom: 8px;
-  }
-  .registration-description {
-    margin-bottom: 17px;
-  }
-  .registration-submit {
-    width: 100%;
-  }
-}
-
-.success-mark {
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 18px;
-  border-radius: 50%;
-  background: #eef2e9;
-  color: #7d926e;
-  display: grid;
-  place-items: center;
 }

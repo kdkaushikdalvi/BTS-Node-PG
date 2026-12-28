@@ -1,10 +1,10 @@
 # Belding QA code Info
 
-A React + TypeScript app with no database or backend: all data (users, cell entries, groups, modules, route lines, BIN/MIN history) is kept in the browser's `localStorage`. Data stays on the one browser where it was entered; clearing site data removes it.
+A React + TypeScript app. Its data and accounts are stored in PostgreSQL through the [backend](../backend/README.md), which must be running.
 
 After login the app opens the Cell Entry page, which lists every saved cell. New entries are added through a modal form (cell â€” typed or scanned from a QR code / barcode â€” chemistry, cell type, make and an optional helper). The testing person is taken from the logged-in user and the date and time are recorded automatically.
 
-The `/registration` route provides a local registration form for name, employee code, and password. Sign in at `/login`; the app redirects to login until a session is established. Passwords are stored as SHA-256 digests in `localStorage`, and the login session is kept there too. This demo does not provide production authentication.
+People sign up at `/registration` (name, employee code, email, password) and log in at `/login` with their employee code or email. `/forgot-password` sends a link to `/reset-password`. Every other page needs a login.
 
 ## Run locally
 
@@ -26,6 +26,6 @@ npm run preview
 
 ## Wireless scanner
 
-The `/wireless-scanner` page sends scanned codes to an open **New Cell Entry** form or the Modules page. Without a backend this only works between tabs of the **same browser**, not from a phone to a PC.
+The `/wireless-scanner` page sends scanned codes to an open **New Cell Entry** form or the Modules page on another device. Log in on the phone too.
 
 GitHub Actions (`.github/workflows/build.yml`) type-checks and builds the app on every push to `main` and on pull requests.

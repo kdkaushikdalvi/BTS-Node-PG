@@ -1,6 +1,8 @@
 ﻿import { createServer } from "node:http";
 import "dotenv/config";
 import pg from "pg";
+import { AUTH_SCHEMA, createAuth } from "./auth.js";
+import { HttpError, isObject, readJson, send } from "./http.js";
 
 const { Pool, Client } = pg;
 
@@ -18,11 +20,12 @@ pool.on("error", (error) => {
   console.error("Unexpected PostgreSQL pool error:", error.message);
 });
 
+const auth = createAuth(pool);
+
 const port = Number(process.env.PORT) || 3001;
 
 /** The collections the frontend stores. Anything else is refused. */
 const COLLECTIONS = new Set([
-  "users",
   "cellEntries",
   "cellGroups",
   "routeLines",
@@ -34,8 +37,6 @@ const COLLECTIONS = new Set([
 
 /** Field names that may be used for sorting and filtering (they go into SQL as JSON keys). */
 const FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Database setup
@@ -61,7 +62,7 @@ async function ensureDatabase() {
   }
 }
 
-/** Every record is a JSON document, keyed by collection and id. */
+/** Accounts have their own tables; every other record is a JSON document, keyed by collection and id. */
 async function ensureSchema() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS documents (
@@ -74,6 +75,7 @@ async function ensureSchema() {
     CREATE INDEX IF NOT EXISTS documents_created_at_idx ON documents (collection, (data->>'createdAt'));
     CREATE INDEX IF NOT EXISTS documents_cell_idx ON documents ((data->>'cell')) WHERE collection = 'cellEntries';
   `);
+  await pool.query(AUTH_SCHEMA);
 }
 
 // ---------------------------------------------------------------------------
@@ -160,42 +162,6 @@ async function pruneScans() {
 // HTTP
 // ---------------------------------------------------------------------------
 
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function send(res, status, body) {
-  res.writeHead(status, {
-    "content-type": "application/json",
-    "access-control-allow-origin": "*",
-    "access-control-allow-methods": "GET,PUT,POST,PATCH,DELETE,OPTIONS",
-    "access-control-allow-headers": "content-type",
-  });
-  res.end(body === undefined ? "" : JSON.stringify(body));
-}
-
-async function readJson(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, "Request body too large");
-    chunks.push(chunk);
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
-  if (!text) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new HttpError(400, "Body is not valid JSON");
-  }
-}
-
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
 function checkField(name, value) {
   if (value !== undefined && !FIELD.test(value)) throw new HttpError(400, `Invalid ${name}`);
   return value;
@@ -204,6 +170,8 @@ function checkField(name, value) {
 /**
  * Routes:
  *   GET    /api/health
+ *   *      /api/auth/:action                      see auth.js
+ *   Everything below needs a signed-in user:
  *   GET    /api/collections/:name?sort=&order=asc|desc&field=&value=&after=
  *   DELETE /api/collections/:name                 remove every record
  *   POST   /api/collections/:name/bulk            upsert an array of records
@@ -228,11 +196,17 @@ async function handle(req, res) {
     }
   }
 
+  if (parts[0] === "api" && parts[1] === "auth" && parts.length === 3) {
+    await ready();
+    return auth.handle(req, res, parts[2]);
+  }
+
   if (parts[0] !== "api" || parts[1] !== "collections" || parts.length < 3 || parts.length > 4) {
     throw new HttpError(404, "Not found");
   }
 
   await ready();
+  await auth.requireUser(req);
   const collection = parts[2];
   if (!COLLECTIONS.has(collection)) throw new HttpError(404, `Unknown collection ${collection}`);
   const id = parts[3];

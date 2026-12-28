@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ExternalLink, Menu, RefreshCw } from 'lucide-react'
+import ProfileMenu from './ProfileMenu'
 
 interface TopbarProps {
   title: string
@@ -47,6 +48,7 @@ export default function Topbar({ title, onOpenMenu }: TopbarProps) {
           <RefreshCw size={15} className={cleaningCache ? 'is-spinning' : ''} />
           <span>Refresh</span>
         </button>
+        <ProfileMenu />
       </div>
       {cleaningCache && (
         <div className="cache-refresh-overlay" role="status" aria-live="polite">

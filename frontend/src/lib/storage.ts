@@ -18,17 +18,37 @@ export type ListQuery = {
   after?: number
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${API_URL}/collections/${path}`, {
+/** Sent on `window` when the server refuses a data request because nobody is signed in. */
+export const SIGNED_OUT_EVENT = 'bts:signed-out'
+
+/** The server answered with an error. */
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
+/** Calls the backend; `path` is relative to the API's base URL. */
+export async function apiRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${API_URL}/${path}`, {
     method,
     headers: body === undefined ? undefined : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(detail?.error ?? `Request failed (${response.status})`)
+    throw new ApiError(response.status, detail?.error ?? `Request failed (${response.status})`)
   }
   return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  try {
+    return await apiRequest<T>(method, `collections/${path}`, body)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+    throw error
+  }
 }
 
 const recordPath = (name: string, id: string) => `${encodeURIComponent(name)}/${encodeURIComponent(id)}`

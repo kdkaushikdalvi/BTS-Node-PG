@@ -1,7 +1,7 @@
-import { deleteRecord, listCollection, patchRecord, putRecord } from '../lib/storage'
-import type { CellGroup, LocalUser, LocalUserDraft, ModuleRecord, ProductionEntry, ProductionEntryDraft, RouteLine, RouteLineDraft, TestResult, TraceabilityResult } from '../types'
+import { apiRequest, deleteRecord, listCollection, patchRecord, putRecord } from '../lib/storage'
+import type { CellGroup, ModuleRecord, ProductionEntry, ProductionEntryDraft, RouteLine, RouteLineDraft, TestResult, TraceabilityResult, User } from '../types'
 
-type Collection = 'users' | 'cellEntries' | 'cellGroups' | 'routeLines' | 'modules' | 'scans'
+type Collection = 'cellEntries' | 'cellGroups' | 'routeLines' | 'modules' | 'scans'
 type Doc = { id: string }
 
 export type Scan = { id: string, value: string, createdAt: number }
@@ -23,15 +23,16 @@ const store = {
   remove: (name: Collection, id: string) => deleteRecord(name, id),
 }
 
-export const usersApi = {
-  findByEmpcode: async (empcode: string) => {
-    const wanted = empcode.trim().toLowerCase()
-    return (await listCollection<LocalUser>('users')).find((user) => user.empcode.toLowerCase() === wanted) ?? null
-  },
-  findById: async (id: string) => (await listCollection<LocalUser>('users', { field: 'id', value: id }))[0] ?? null,
-  create: (draft: LocalUserDraft, id: string = crypto.randomUUID()) =>
-    store.create<LocalUser>('users', { ...draft, id, createdAt: new Date().toISOString() }),
-  setPasswordHash: (id: string, passwordHash: string) => store.patch<LocalUser>('users', id, { passwordHash }),
+/** Accounts. The session is kept in a cookie set by the backend. */
+export const authApi = {
+  me: () => apiRequest<User>('GET', 'auth/me'),
+  register: (details: { name: string; empcode: string; email: string; password: string }) =>
+    apiRequest<User>('POST', 'auth/register', details),
+  login: (login: string, password: string) => apiRequest<User>('POST', 'auth/login', { login, password }),
+  logout: () => apiRequest<void>('POST', 'auth/logout'),
+  /** `emailConfigured` is false when the server writes reset links to its log instead of emailing them. */
+  forgotPassword: (email: string) => apiRequest<{ emailConfigured: boolean }>('POST', 'auth/forgot-password', { email }),
+  resetPassword: (token: string, password: string) => apiRequest<void>('POST', 'auth/reset-password', { token, password }),
 }
 
 export const entriesApi = {

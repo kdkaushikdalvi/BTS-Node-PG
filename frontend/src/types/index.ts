@@ -1,12 +1,9 @@
-export interface LocalUser {
+export interface User {
   id: string
   name: string
   empcode: string
-  passwordHash?: string
-  createdAt: string
+  email: string
 }
-
-export type LocalUserDraft = Pick<LocalUser, 'name' | 'empcode'> & Partial<Pick<LocalUser, 'passwordHash'>>
 
 export interface ProductionEntry {
   id: string
