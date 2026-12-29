@@ -5,8 +5,8 @@ Node.js HTTP API that stores the app's data in PostgreSQL.
 ## Setup
 
 1. Copy `.env.example` to `.env` and set `PGDATABASE`, `PGUSER` and `PGPASSWORD` for your local PostgreSQL instance.
-2. Run `npm run dev` from this directory (or `npm run dev:backend` from the repository root).
-3. Start the frontend (`npm run dev` from the root). Vite proxies `/api` to `http://localhost:3001`.
+2. Run `npm install`, then `npm run dev`, from this directory.
+3. Start the frontend (`npm install`, then `npm run dev`, from `frontend/`). Vite proxies `/api` to `http://localhost:3001`.
 
 On startup the server creates the database (if the user may do so) and its tables.
 `GET /api/health` returns `database: "connected"` when PostgreSQL is reachable.

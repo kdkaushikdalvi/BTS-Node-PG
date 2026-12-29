@@ -8,6 +8,8 @@ People sign up at `/registration` (name, employee code, email, password) and log
 
 ## Run locally
 
+Run these from `frontend/`:
+
 ```sh
 npm install
 npm run dev
@@ -28,4 +30,3 @@ npm run preview
 
 The `/wireless-scanner` page sends scanned codes to an open **New Cell Entry** form or the Modules page on another device. Log in on the phone too.
 
-GitHub Actions (`.github/workflows/build.yml`) type-checks and builds the app on every push to `main` and on pull requests.
